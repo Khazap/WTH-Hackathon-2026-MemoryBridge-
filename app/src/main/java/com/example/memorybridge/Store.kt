@@ -11,7 +11,8 @@ data class Person(val id: Long, val name: String, val relation: String, val note
 val CATEGORIES = listOf("Childhood", "Working life", "Family", "Hobbies", "Stories")
 
 /**
- * Local-only storage (SQLite on the device). Nothing here is sent anywhere.
+ * Local storage (SQLite on the device). Online AI receives bounded retrieved text only after
+ * explicit session consent; the database itself never leaves the device.
  * First launch is seeded with a fictional demo persona (Mr Tan) so the app can be demonstrated.
  * The caregiver can edit or delete everything in Caregiver mode.
  */
@@ -71,6 +72,15 @@ class Store(context: Context) :
     fun counter(key: String): Int = getProfile("log_$key")?.toIntOrNull() ?: 0
     fun bump(key: String) { setProfile("log_$key", (counter(key) + 1).toString()) }
     fun zh(): Boolean = getProfile("language") == "中文"
+
+    /** Read a fresh snapshot for retrieval. Call this away from the UI thread. */
+    fun personalSnapshot(): PersonalSnapshot = PersonalSnapshot(
+        name = getProfile("name"),
+        occupation = getProfile("occupation"),
+        language = getProfile("language") ?: "English",
+        memories = memories(),
+        people = people()
+    )
 
     // ---- memories ----
     fun memories(): List<Memory> =

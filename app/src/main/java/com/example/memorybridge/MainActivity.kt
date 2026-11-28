@@ -28,6 +28,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -64,6 +65,14 @@ class MainActivity : ComponentActivity() {
 fun MemoryBridgeApp(startRoute: String = Routes.HOME) {
     val context = LocalContext.current
     val store = remember { Store(context) }
+    val appScope = rememberCoroutineScope()
+    val conversation = remember {
+        ConversationController(
+            store = store,
+            inferenceClient = ProxyInferenceClient(BuildConfig.MEMORYBRIDGE_PROXY_URL),
+            initialName = store.getProfile("name")
+        )
+    }
     var screen by rememberSaveable { mutableStateOf(startRoute) }
 
     // Phone back gesture returns to Home from any other screen
@@ -74,7 +83,7 @@ fun MemoryBridgeApp(startRoute: String = Routes.HOME) {
     Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
         Column(Modifier.fillMaxSize().systemBarsPadding()) {
             when (screen) {
-                Routes.TALK -> TalkScreen(store, home, go)
+                Routes.TALK -> TalkScreen(store, conversation, appScope, home, go)
                 Routes.GAMES -> GamesScreen(home, store)
                 Routes.MEMORIES -> MemoriesScreen(store, home)
                 Routes.FAMILY -> FamilyScreen(store, home, go)

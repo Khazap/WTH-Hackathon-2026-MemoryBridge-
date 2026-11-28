@@ -3,6 +3,10 @@ plugins {
     alias(libs.plugins.kotlin.compose)
 }
 
+val memoryBridgeProxyUrl = providers.gradleProperty("MEMORYBRIDGE_PROXY_URL")
+    .orElse(providers.environmentVariable("MEMORYBRIDGE_PROXY_URL"))
+    .orElse("http://127.0.0.1:8787")
+
 android {
     namespace = "com.example.memorybridge"
     compileSdk {
@@ -15,6 +19,12 @@ android {
         targetSdk = 37
         versionCode = 1
         versionName = "1.0"
+
+        buildConfigField(
+            "String",
+            "MEMORYBRIDGE_PROXY_URL",
+            "\"${memoryBridgeProxyUrl.get().replace("\\", "\\\\").replace("\"", "\\\"")}\""
+        )
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
@@ -33,6 +43,7 @@ android {
     }
     buildFeatures {
         compose = true
+        buildConfig = true
     }
 }
 
@@ -46,6 +57,7 @@ dependencies {
     implementation(libs.androidx.core.ktx)
     implementation(libs.androidx.lifecycle.runtime.ktx)
     testImplementation(libs.junit)
+    testImplementation("org.json:json:20240303")
     androidTestImplementation(platform(libs.androidx.compose.bom))
     androidTestImplementation(libs.androidx.compose.ui.test.junit4)
     androidTestImplementation(libs.androidx.espresso.core)

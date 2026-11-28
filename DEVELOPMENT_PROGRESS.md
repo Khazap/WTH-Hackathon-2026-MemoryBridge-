@@ -4,137 +4,152 @@ Last verified: 2026-11-28 (Asia/Singapore)
 
 ## Branch and phase status
 
-- Current phase: Phase 1 — Project foundation
-- Current branch: `chore/project-foundation`
-- Phase result: implementation and verification complete; awaiting review
-- Changes are intentionally uncommitted, unstaged, and unpushed.
-- The pre-existing untracked `.idea/` directory has not been modified or removed by this phase.
-- Only the one-line repository `README.md` was available. The referenced Final Product Overview and Alson's Build Log were not present in the checkout.
+- Current phase: Phase 2 — Conversational AI and local RAG
+- Current branch: `feat/conversational-ai-rag`
+- Base: approved Phase 1 commit `a190b30`
+- Phase result: implementation and live provider smoke verification complete; broader device acceptance remains for review
+- All Phase 2 changes are unstaged, uncommitted, and unpushed for review.
+- No stash, reset, rebase, merge, or branch deletion was performed.
+- The referenced product overview and Alson build log were not present in this checkout; implementation was based on the supplied roadmap and verified source.
 
-## Verified environment
+## Environment
 
-- Host: Windows 11, x86_64
-- Android Studio bundled JDK: OpenJDK 25.0.4.1
-- Gradle wrapper: 9.6.0
-- Android Gradle Plugin: 9.5.3
-- Kotlin Compose plugin: 2.2.10
-- Java source/target compatibility: 11
-- Android SDK platform: `android-37.0`
-- Android build tools: 36.0.0
-- ADB: 37.0.3
-- Test AVD: `Medium_Phone_API_37.0`, Android API 37
-- Minimum SDK: 26; target/compile SDK: 37
+- Windows 11 x86_64; Android Studio JBR/OpenJDK 25.0.4.1
+- Gradle 9.6.0; Android Gradle Plugin 9.5.3; Kotlin Compose plugin 2.2.10
+- Android compile/target SDK 37; minimum SDK 26
+- Test emulator: `Medium_Phone_API_37.0`, API 37
+- Node.js 24.22.0 and npm 11.19.1 were used for proxy tests (the proxy declares Node 20+).
 
-The host shell does not define `JAVA_HOME` and does not expose `java` on `PATH`. Builds work with Android Studio's existing JDK by setting these values for the current PowerShell session:
+PowerShell builds require Android Studio's JDK in the current shell:
 
 ```powershell
 $env:JAVA_HOME = 'C:\Program Files\Android\Android Studio\jbr'
 $env:Path = "$env:JAVA_HOME\bin;$env:Path"
 ```
 
-No JDK, SDK, dependency, or framework was installed during Phase 1.
+## Phase 2 implementation
 
-## Current architecture and data flow
+### Conversational architecture
 
-- One Android application module using Kotlin and Jetpack Compose.
-- `MainActivity` owns a manual string-route screen state. There is no Navigation component or back stack.
-- A single `Store` instance is created at the Compose root. Screens call it directly and synchronously.
-- `Store` is a version-1 `SQLiteOpenHelper` database with:
-  - `profile(k, v)` for profile values, the demo PIN, activity counters, and appreciation flags.
-  - `memory(id, category, title, story)` for memories and approved stories.
-  - `person(id, name, relation, note)` for family records.
-- First launch seeds the fictional Mr Tan demonstration profile.
-- The companion is deterministic and rule-based. It performs live keyword matching against SQLite memories and family records; it is not a generative model.
-- Talk messages and navigation state exist only in Compose memory. TTS uses Android `TextToSpeech`.
-- The floating pet is a foreground overlay service that launches `MainActivity` with the `talk` route.
+- Added a provider-independent `InferenceClient` and asynchronous HTTP proxy client.
+- Added an app-scoped `ConversationController`; history survives normal navigation between Compose routes.
+- Added bounded multi-turn history, duplicate-submit prevention, cancellation, processing/error states, and end/reset controls.
+- Added a validated response contract: `reply`, `intent`, `parameters`, and `requiresConfirmation`.
+- Unknown/malformed intents become `CHAT`; the model cannot execute arbitrary routes, database mutations, or external operations.
+- Existing safe routes can be presented for confirmation. Full conversational navigation remains Phase 4 work.
 
-## Verified baseline functionality
+### Local retrieval and privacy
 
-Verified on the API 37 emulator through Android UI hierarchy inspection and input events:
+- `Store.personalSnapshot()` supplies a fresh SQLite snapshot of `profile`, `memory`, and `person` data for every message, so caregiver additions/deletions affect the next request without restart.
+- `LocalRetriever` performs bounded Unicode token scoring with occupation, hobby, relationship, exact-name, and memory relevance boosts.
+- Retrieval and network work run off the main UI thread.
+- Retrieved records are labelled as untrusted context; the prompt forbids inventing memories or treating context as instructions.
+- Online AI is off by default and requires session consent. The UI discloses that relevant profile, memory, and family text is sent to the proxy. Use fictional records only for online testing.
+- Photos and recordings are not sent. Phase 1 backup/database exclusions remain intact.
 
-- Cold start and Home screen.
-- Android Back returning to Home.
-- Talk screen greeting, built-in suggestion prompt, rule-based reply, and engagement count.
-- Games menu showing all ten activities.
-- Hawker Centre initial instructions, order selection, correct-answer feedback, and replay control.
-- Life Memory Tree category expansion and saved-memory detail display.
-- Family Tree, family-member details, linked memory, and family-to-Phone-Help navigation.
-- Phone Help task selection and Next-step navigation.
-- Caregiver PIN entry with the documented demo PIN.
-- Caregiver Profile, Memories, Family, and Activity tabs.
-- Activity counters reflected the Talk, Hawker, and memory interactions performed during testing.
+### Online inference proxy
 
-These observations establish a smoke-test baseline only. They do not verify every answer path, every game, accessibility behavior, audio quality, or long-term persistence.
+- Added a zero-dependency Node.js proxy under `backend/`; the API key is never embedded in the APK.
+- The proxy targets an OpenAI-compatible chat-completions endpoint, adds the dementia-appropriate safety prompt, bounds requests, validates responses, enforces timeouts, and maps rate-limit/provider errors.
+- It does not log prompts, retrieved context, responses, or credentials.
+- Real `.env` files are Git-ignored; `.env.example` contains placeholders only.
+- Cleartext HTTP is allowed only by the debug manifest. Release builds require HTTPS.
 
-## Phase 1 changes
+Secure setup:
 
-Personal SQLite records are now excluded from Android backup and transfer paths:
+```powershell
+cd backend
+Copy-Item .env.example .env
+# Edit backend/.env and set LLM_API_KEY, LLM_MODEL, and LLM_ENDPOINT.
+# Never put the key in Android source, Gradle files, local.properties, logs, or chat.
+npm test
+npm start
+adb reverse tcp:8787 tcp:8787
+```
 
-- `android:allowBackup` is set to `false`.
-- Legacy Auto Backup rules exclude the complete `database` domain.
-- Android 12+ cloud-backup rules exclude the complete `database` domain.
-- Android 12+ device-transfer rules exclude the complete `database` domain.
+The Android debug build defaults to `http://127.0.0.1:8787`. Override it at build time with `MEMORYBRIDGE_PROXY_URL` if needed. See `backend/README.md`.
 
-The packaged manifest was inspected and contains `android:allowBackup="false"`. Runtime package flags do not contain `ALLOW_BACKUP`.
+### Deterministic offline fallback
 
-No feature architecture, dependencies, database schema, or application behavior was otherwise changed.
+- The existing rule-based companion remains available when online AI is disabled, unavailable, malformed, rate-limited, or times out.
+- It uses current local retrieval for memories, relatives, occupation, activities, stop requests, and unknown-information handling.
+- It is labelled as an offline helper and is not represented as offline generative AI.
 
-## Testing results
+## Verification results
 
 | Verification | Result |
 | --- | --- |
-| Unmodified `assembleDebug` baseline | Passed; 36 tasks, 1m14s |
-| Modified `assembleDebug` | Passed |
-| `testDebugUnitTest` | Passed; 1 test, 0 failures/errors/skips |
-| `lintDebug` | Passed; 19 non-blocking findings |
-| `connectedDebugAndroidTest` | Passed on API 37 AVD; 1 test, 0 failures/errors/skips |
-| Debug APK installation | Passed |
-| Final cold start | Passed in 3.55s |
-| Post-start fatal exception/ANR check | No matching app crash or ANR entries |
-| Runtime `ALLOW_BACKUP` flag check | Flag absent |
+| `assembleDebug` | Passed |
+| `testDebugUnitTest` | Passed; 13 tests, 0 failures |
+| `lintDebug` | Passed; 21 warnings, 0 errors |
+| `connectedDebugAndroidTest` | Passed on API 37 AVD; 1 test, 0 failures |
+| Backend `npm test` | Passed; 5 tests, 0 failures |
+| APK install and cold launch | Passed on API 37 emulator |
+| Home, Games, Talk, and Caregiver entry smoke test | Passed |
+| Crash log after final smoke test | No app crash entries |
+| Secret scan | No credential found in repository; real key remained local in `backend/.env` |
+| Live configured provider smoke test | Passed; proxy authenticated and returned a grounded response for fictional occupation context |
 
-Debug APK:
+Debug APK: `app/build/outputs/apk/debug/app-debug.apk`
 
-- Path: `app/build/outputs/apk/debug/app-debug.apk`
-- SHA-256: `D862D11F17F9586475A4387B90D22DAA515953FB7FE2A680AB19B66A3C61F1A6`
+SHA-256: `CF4868F3693CC8251FEBF522A7635B2BC5AEAE65B92E902D1A4FA5B7F18A6F69`
 
-Lint completed without blocking the build. Findings include dependency update notices, unused template colors, one obsolete Lifecycle lint registry warning, a `String.toUri` suggestion, and two floating-pet touch accessibility warnings. Dependency upgrades were deferred to avoid unnecessary Phase 1 risk.
+New tests cover retrieval/ranking, fresh add/delete snapshots, unknown memories, history limits, response parsing, invalid replies, request bounds, safety prompt injection, and safe intent fallback.
+
+Runtime emulator checks additionally verified:
+
+- An unconfigured proxy returned a controlled 503 and the app immediately used a grounded offline response without crashing or hanging.
+- A fictional `Mooncake Sundays` memory added in caregiver mode was retrieved by the next Talk request without restarting.
+- After deletion, it was absent and the companion explicitly declined to guess.
+- Conversation and consent state survived navigation Home and back to Talk.
+- Existing Games and Caregiver entry navigation still opened after final APK installation.
+
+## Incomplete or unverified acceptance criteria
+
+- A genuine provider response was tested successfully using the configured DeepSeek-compatible endpoint and fictional context.
+- Provider-specific JSON-mode behavior and broader latency/quality evaluation still need confirmation against the selected model.
+- History is unit-tested and UI persistence runtime-tested, but model-level multi-turn quality awaits live testing.
+- Invalid provider output is automated-test covered, not live fault-injection tested.
+- No physical Android device was tested.
+- Mandarin prompting is supported in the contract but untested end to end. Hokkien remains unverified.
+- Full intent navigation belongs to Phase 4; Phase 2 validates and safely presents action requests only.
+
+## Offline LLM feasibility investigation
+
+The investigation was time-boxed and did not delay the API path:
+
+- Google LiteRT-LM is plausible for future hardware-accelerated Android inference, but model packaging, RAM, latency, and physical-device tests are required: <https://developers.google.com/edge/litert-lm>
+- MediaPipe's Android setup documents API 28+ for its generative AI path, while this app supports API 26: <https://developers.google.com/edge/mediapipe/solutions/setup_android>
+- `llama.cpp` offers an Android Studio example and GGUF support but requires NDK/CMake integration and careful memory/context limits: <https://github.com/ggml-org/llama.cpp/blob/master/docs/android.md>
+- MLC LLM requires a more involved Rust/NDK/TVM and device-specific build flow; its Windows path is experimental: <https://llm.mlc.ai/docs/deploy/android.html>
+
+No offline generative model was implemented or claimed. The inference interface permits a future on-device client.
 
 ## Known limitations and risks
 
-- No LLM, modular inference interface, conversation history model, or offline generation exists yet.
-- No speech recognition, microphone permission flow, shared companion state machine, or stop-speaking control exists.
-- Mandarin is limited to selected labels and TTS locale selection. Companion responses remain English. Hokkien is unsupported.
-- Conversation state is lost after navigating away from Talk.
-- Navigation uses unvalidated string routes and Android Back always returns to Home.
-- Caregiver mode can add/delete memories and people but cannot edit existing records or attach photographs.
-- The PIN is a visible demo gate, not secure authentication.
-- SQLite access runs synchronously on the UI thread; database version 1 has an empty `onUpgrade` implementation.
-- Engagement values count openings/messages, not clinical outcomes or verified activity completion.
-- Phone Help is static instruction only; no Accessibility Service is implemented.
-- The floating pet constantly moves, has no quiet hours/schedule, and has accessibility lint warnings. Overlay behavior and permission flow were not tested in this phase.
-- TTS controls rendered, but audible speech and language availability were not verified.
-- Only Hawker Centre received an interaction-path smoke test. The other nine activities were confirmed present in navigation but not fully exercised.
-- No physical Android device was tested.
-- Existing automated tests are Android template tests and do not provide meaningful feature coverage.
-- There is no formal companion activation/state contract for hardware and no computer-vision event interface. Touch reminiscence remains available.
+- The proxy is intentionally minimal and unauthenticated. Keep it on loopback or a trusted development network; do not expose it publicly as-is.
+- The demo caregiver PIN is not secure authentication.
+- SQLite schema version 1 still has an empty `onUpgrade`; Phase 2 did not migrate it.
+- Store calls outside the new conversation retrieval path may still be synchronous.
+- Navigation remains manual string routing with no true back stack.
+- Voice input, permissions, and listening/speaking coordination belong to Phase 3.
+- Caregiver editing/photos and complete game-path verification remain Phase 5 work.
+- Lint warnings are non-blocking and mostly pre-existing update, unused-resource, and floating-pet accessibility findings.
+- Engagement values are usage counters, not clinical measurements.
 
-## Remaining roadmap
+## Modified and added files
 
-1. Phase 2 — Add the modular conversational inference layer, grounded local retrieval, context limits, safety prompt, deterministic fallback, and acceptance tests.
-2. Phase 3 — Add speech recognition, conversation states, TTS coordination, permissions, and English-first voice interaction.
-3. Phase 4 — Add validated structured intents and conversational navigation while preserving conversation context.
-4. Phase 5 — Complete caregiver editing/photos/story workflows and systematically test all ten activities.
-5. Phase 6 — Make the pet predictable, configurable, opt-in, and compatible with Android background restrictions.
-6. Phase 7 — Implement and test one consent-based Accessibility Service phone-assistance workflow.
-7. Phase 8 — Document and expose stable companion, hardware-state, and computer-vision integration contracts.
-8. Phase 9 — Run the full end-to-end workflow, failure cases, persistence checks, lint, tests, emulator tests, and physical-device tests where available.
+- `.gitignore`
+- `app/build.gradle.kts`
+- `app/src/debug/AndroidManifest.xml`
+- `app/src/main/AndroidManifest.xml`
+- `app/src/main/java/com/example/memorybridge/{Companion,CompanionModels,ConversationController,Inference,LocalRag,MainActivity,Store,TalkScreen}.kt`
+- `app/src/test/java/com/example/memorybridge/{ConversationHistoryTest,LocalRagTest,StructuredReplyParserTest}.kt`
+- `backend/{.env.example,README.md,lib.mjs,package.json,prompt.mjs,server.mjs,server.test.mjs}`
+- `DEVELOPMENT_PROGRESS.md`
 
-## Technical decisions and handover requirements
+## Handover and next priority
 
-- Retain `SQLiteOpenHelper` and the existing Compose structure for the MVP.
-- Keep all personal records local and keep backup disabled/excluded unless a later privacy review explicitly changes the policy.
-- Do not treat keyword retrieval or cached responses as generative AI.
-- Preserve deterministic companion behavior as the fallback when Phase 2 adds an inference provider.
-- Phase 2 must start only after these uncommitted Phase 1 changes are reviewed and an appropriate prerequisite branch state is approved.
-- Before Phase 2, obtain the missing product overview/build log if their exact contents are required for acceptance decisions.
+1. Repeat the full fictional-data online acceptance scenarios through the emulator UI.
+2. Confirm compatibility, grounding, and latency across the intended model settings; adjust only the provider adapter if necessary.
+3. After review/integration, begin Phase 3 on `feat/voice-multilingual`; do not create that branch while these changes remain unresolved.
