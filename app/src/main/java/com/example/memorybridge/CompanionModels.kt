@@ -19,6 +19,15 @@ enum class CompanionIntent {
     }
 }
 
+/** Observable state for the UI and future single-colour ESP32 LED integration. */
+enum class CompanionState {
+    IDLE,
+    LISTENING,
+    PROCESSING,
+    SPEAKING,
+    ERROR
+}
+
 enum class ReplySource {
     ONLINE,
     OFFLINE_FALLBACK,

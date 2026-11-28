@@ -36,6 +36,7 @@ fun MemoriesScreen(store: Store, onBack: () -> Unit) {
 
     if (m != null) {
         ScreenScaffold(m.title, onBack = { memory = null }) {
+            LocalPhoto(m.photoUri, "Photo for ${m.title}")
             BigText(m.story)
             val appr = store.getProfile("appr_${m.id}")
             if (appr != null) BigText("❤️  Your family loved this story: $appr")
@@ -119,7 +120,8 @@ fun FamilyScreen(store: Store, onBack: () -> Unit, go: (String) -> Unit) {
 
     if (p != null) {
         ScreenScaffold(p.name, onBack = { selected = null }) {
-            Text(avatar(p.relation), fontSize = 80.sp)
+            if (p.photoUri != null) LocalPhoto(p.photoUri, "Photo of ${p.name}")
+            else Text(avatar(p.relation), fontSize = 80.sp)
             BigText("${p.name} is my ${p.relation}.")
             if (p.note.isNotBlank()) BigText(p.note)
             val shared = memories.filter { it.story.contains(p.name, true) || it.title.contains(p.name, true) }

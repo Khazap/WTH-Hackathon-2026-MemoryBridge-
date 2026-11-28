@@ -1,5 +1,13 @@
 package com.example.memorybridge
 
+import android.Manifest
+import android.content.pm.PackageManager
+import android.os.Build
+import android.content.Intent
+import android.provider.Settings
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -12,6 +20,7 @@ import androidx.compose.material3.Card
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -20,11 +29,13 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.core.content.ContextCompat
 
 /**
  * Caregiver mode, on the same device and same local database as the elderly screens.
@@ -93,10 +104,17 @@ fun CaregiverScreen(store: Store, onBack: () -> Unit) {
 
 @Composable
 private fun ProfileTab(store: Store) {
+    val context = LocalContext.current
     var name by remember { mutableStateOf(store.getProfile("name") ?: "") }
     var job by remember { mutableStateOf(store.getProfile("occupation") ?: "") }
     var language by remember { mutableStateOf(store.getProfile("language") ?: "English") }
     var saved by remember { mutableStateOf(false) }
+    var invitations by remember { mutableStateOf(store.getProfile("invitations_enabled") == "true") }
+    var petEnabled by remember { mutableStateOf(store.getProfile("pet_enabled") == "true") }
+    var greetingHour by remember { mutableStateOf(store.getProfile("greeting_hour") ?: "10") }
+    var quietStart by remember { mutableStateOf(store.getProfile("quiet_start") ?: "21") }
+    var quietEnd by remember { mutableStateOf(store.getProfile("quiet_end") ?: "8") }
+    val notificationPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { }
 
     OutlinedTextField(
         value = name, onValueChange = { name = it; saved = false },
@@ -121,11 +139,55 @@ private fun ProfileTab(store: Store) {
         }
     }
     Text("Singapore Hokkien is not supported yet.", fontSize = 16.sp)
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+        Column(Modifier.weight(1f)) {
+            Text("Floating companion", fontSize = 18.sp)
+            Text("Stays in one predictable position and opens Talk to Me when tapped.", fontSize = 14.sp)
+        }
+        Switch(checked = petEnabled, onCheckedChange = { petEnabled = it; saved = false })
+    }
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+        Column(Modifier.weight(1f)) {
+            Text("Scheduled invitations", fontSize = 18.sp)
+            Text("Optional daily notification; never starts the microphone.", fontSize = 14.sp)
+        }
+        Switch(checked = invitations, onCheckedChange = { invitations = it; saved = false })
+    }
+    OutlinedTextField(
+        value = greetingHour, onValueChange = { greetingHour = it.filter(Char::isDigit).take(2); saved = false },
+        label = { Text("Greeting hour (0–23)") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+        modifier = Modifier.fillMaxWidth()
+    )
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        OutlinedTextField(
+            value = quietStart, onValueChange = { quietStart = it.filter(Char::isDigit).take(2); saved = false },
+            label = { Text("Quiet starts") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+            modifier = Modifier.weight(1f)
+        )
+        OutlinedTextField(
+            value = quietEnd, onValueChange = { quietEnd = it.filter(Char::isDigit).take(2); saved = false },
+            label = { Text("Quiet ends") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+            modifier = Modifier.weight(1f)
+        )
+    }
     Button(
         onClick = {
             store.setProfile("name", name.trim())
             store.setProfile("occupation", job.trim())
             store.setProfile("language", language)
+            store.setProfile("invitations_enabled", invitations.toString())
+            store.setProfile("pet_enabled", petEnabled.toString())
+            store.setProfile("greeting_hour", (greetingHour.toIntOrNull() ?: 10).coerceIn(0, 23).toString())
+            store.setProfile("quiet_start", (quietStart.toIntOrNull() ?: 21).coerceIn(0, 23).toString())
+            store.setProfile("quiet_end", (quietEnd.toIntOrNull() ?: 8).coerceIn(0, 23).toString())
+            if (invitations) {
+                ProactiveCompanion.schedule(context, store)
+                if (Build.VERSION.SDK_INT >= 33 && ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
+                    notificationPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
+                }
+            } else ProactiveCompanion.cancel(context)
+            if (!petEnabled) context.stopService(Intent(context, PetService::class.java))
+            else if (Settings.canDrawOverlays(context)) context.startForegroundService(Intent(context, PetService::class.java))
             saved = true
         },
         modifier = Modifier.fillMaxWidth().height(64.dp)
@@ -135,10 +197,16 @@ private fun ProfileTab(store: Store) {
 
 @Composable
 private fun MemoriesTab(store: Store, tick: Int, changed: () -> Unit) {
+    val context = LocalContext.current
     val items = remember(tick) { store.memories() }
     var category by remember { mutableStateOf(CATEGORIES.first()) }
     var title by remember { mutableStateOf("") }
     var story by remember { mutableStateOf("") }
+    var photoUri by remember { mutableStateOf<String?>(null) }
+    var editingId by remember { mutableStateOf<Long?>(null) }
+    val photoPicker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
+        if (uri != null) photoUri = persistLocalPhoto(context, uri)
+    }
 
     Text("Add a memory", fontSize = 22.sp, fontWeight = FontWeight.Bold)
     CATEGORIES.chunked(3).forEach { row ->
@@ -164,24 +232,43 @@ private fun MemoriesTab(store: Store, tick: Int, changed: () -> Unit) {
         value = story, onValueChange = { story = it },
         label = { Text("Story or details") }, modifier = Modifier.fillMaxWidth()
     )
+    LocalPhoto(photoUri, "Selected memory photo")
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        OutlinedButton(
+            onClick = { photoPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) },
+            modifier = Modifier.weight(1f)
+        ) { Text("Choose photo") }
+        if (photoUri != null) OutlinedButton(onClick = { photoUri = null }, modifier = Modifier.weight(1f)) { Text("Remove photo") }
+    }
     Button(
         onClick = {
             if (title.isNotBlank() && story.isNotBlank()) {
-                store.addMemory(category, title.trim(), story.trim())
-                title = ""; story = ""
+                val id = editingId
+                if (id == null) store.addMemory(category, title.trim(), story.trim(), photoUri)
+                else store.updateMemory(id, category, title.trim(), story.trim(), photoUri)
+                title = ""; story = ""; photoUri = null; editingId = null
                 changed()
             }
         },
         modifier = Modifier.fillMaxWidth().height(60.dp)
-    ) { Text("Add memory", fontSize = 20.sp) }
+    ) { Text(if (editingId == null) "Add memory" else "Save memory changes", fontSize = 20.sp) }
+    if (editingId != null) OutlinedButton(onClick = {
+        editingId = null; title = ""; story = ""; photoUri = null
+    }, Modifier.fillMaxWidth()) { Text("Cancel editing") }
 
     Text("Saved memories (${items.size})", fontSize = 22.sp, fontWeight = FontWeight.Bold)
     items.forEach { m ->
         Card(Modifier.fillMaxWidth()) {
             Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 Text("${m.category}: ${m.title}", fontSize = 18.sp, fontWeight = FontWeight.Bold)
+                LocalPhoto(m.photoUri, "Photo for ${m.title}")
                 Text(m.story, fontSize = 16.sp)
-                OutlinedButton(onClick = { store.deleteMemory(m.id); changed() }) { Text("Delete") }
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedButton(onClick = {
+                        editingId = m.id; category = m.category; title = m.title; story = m.story; photoUri = m.photoUri
+                    }) { Text("Edit") }
+                    OutlinedButton(onClick = { store.deleteMemory(m.id); if (editingId == m.id) editingId = null; changed() }) { Text("Delete") }
+                }
             }
         }
     }
@@ -189,10 +276,16 @@ private fun MemoriesTab(store: Store, tick: Int, changed: () -> Unit) {
 
 @Composable
 private fun FamilyTab(store: Store, tick: Int, changed: () -> Unit) {
+    val context = LocalContext.current
     val people = remember(tick) { store.people() }
     var name by remember { mutableStateOf("") }
     var relation by remember { mutableStateOf("") }
     var note by remember { mutableStateOf("") }
+    var photoUri by remember { mutableStateOf<String?>(null) }
+    var editingId by remember { mutableStateOf<Long?>(null) }
+    val photoPicker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
+        if (uri != null) photoUri = persistLocalPhoto(context, uri)
+    }
 
     Text("Add a family member", fontSize = 22.sp, fontWeight = FontWeight.Bold)
     OutlinedTextField(
@@ -207,24 +300,43 @@ private fun FamilyTab(store: Store, tick: Int, changed: () -> Unit) {
         value = note, onValueChange = { note = it },
         label = { Text("A short note") }, modifier = Modifier.fillMaxWidth()
     )
+    LocalPhoto(photoUri, "Selected family photo")
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        OutlinedButton(
+            onClick = { photoPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) },
+            modifier = Modifier.weight(1f)
+        ) { Text("Choose photo") }
+        if (photoUri != null) OutlinedButton(onClick = { photoUri = null }, modifier = Modifier.weight(1f)) { Text("Remove photo") }
+    }
     Button(
         onClick = {
             if (name.isNotBlank() && relation.isNotBlank()) {
-                store.addPerson(name.trim(), relation.trim(), note.trim())
-                name = ""; relation = ""; note = ""
+                val id = editingId
+                if (id == null) store.addPerson(name.trim(), relation.trim(), note.trim(), photoUri)
+                else store.updatePerson(id, name.trim(), relation.trim(), note.trim(), photoUri)
+                name = ""; relation = ""; note = ""; photoUri = null; editingId = null
                 changed()
             }
         },
         modifier = Modifier.fillMaxWidth().height(60.dp)
-    ) { Text("Add family member", fontSize = 20.sp) }
+    ) { Text(if (editingId == null) "Add family member" else "Save family changes", fontSize = 20.sp) }
+    if (editingId != null) OutlinedButton(onClick = {
+        editingId = null; name = ""; relation = ""; note = ""; photoUri = null
+    }, Modifier.fillMaxWidth()) { Text("Cancel editing") }
 
     Text("Family (${people.size})", fontSize = 22.sp, fontWeight = FontWeight.Bold)
     people.forEach { p ->
         Card(Modifier.fillMaxWidth()) {
             Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 Text("${p.name} (${p.relation})", fontSize = 18.sp, fontWeight = FontWeight.Bold)
+                LocalPhoto(p.photoUri, "Photo of ${p.name}")
                 if (p.note.isNotBlank()) Text(p.note, fontSize = 16.sp)
-                OutlinedButton(onClick = { store.deletePerson(p.id); changed() }) { Text("Delete") }
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedButton(onClick = {
+                        editingId = p.id; name = p.name; relation = p.relation; note = p.note; photoUri = p.photoUri
+                    }) { Text("Edit") }
+                    OutlinedButton(onClick = { store.deletePerson(p.id); if (editingId == p.id) editingId = null; changed() }) { Text("Delete") }
+                }
             }
         }
     }

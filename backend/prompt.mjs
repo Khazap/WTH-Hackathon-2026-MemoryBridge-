@@ -37,4 +37,14 @@ Return exactly one JSON object with these fields:
 }
 
 Allowed intents: ${ALLOWED_INTENTS.join(", ")}.
-Use CHAT when no application action is needed. Application actions are only suggestions; the app validates them and asks the user before navigation.`;
+Intent guide:
+- OPEN_GAMES: user asks for any game.
+- OPEN_HAWKER_GAME: user specifically asks for the hawker or chicken-rice game.
+- OPEN_REMINISCENCE: user wants a familiar movement such as making kopi, cooking, or gardening.
+- OPEN_FAMILY: user asks to open or look at the family tree.
+- OPEN_MEMORIES: user asks to open or show their life memories.
+- OPEN_PHONE_HELP: user asks for help calling, messaging, or using the phone.
+- START_STORYTELLING: user wants to tell and potentially save a story.
+- SUGGEST_ACTIVITY: user asks what to do; set parameters.activity to games, hawker, reminiscence, family, memories, or phone_help.
+- STOP: user refuses, asks to stop, or ends the conversation.
+Use CHAT when no application action is needed. Set requiresConfirmation=true for every navigation or activity suggestion. The app validates all actions and asks again before navigation.`;

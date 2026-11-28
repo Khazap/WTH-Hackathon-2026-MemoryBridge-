@@ -5,8 +5,8 @@ import android.content.Context
 import android.database.sqlite.SQLiteDatabase
 import android.database.sqlite.SQLiteOpenHelper
 
-data class Memory(val id: Long, val category: String, val title: String, val story: String)
-data class Person(val id: Long, val name: String, val relation: String, val note: String)
+data class Memory(val id: Long, val category: String, val title: String, val story: String, val photoUri: String? = null)
+data class Person(val id: Long, val name: String, val relation: String, val note: String, val photoUri: String? = null)
 
 val CATEGORIES = listOf("Childhood", "Working life", "Family", "Hobbies", "Stories")
 
@@ -17,22 +17,27 @@ val CATEGORIES = listOf("Childhood", "Working life", "Family", "Hobbies", "Stori
  * The caregiver can edit or delete everything in Caregiver mode.
  */
 class Store(context: Context) :
-    SQLiteOpenHelper(context.applicationContext, "memorybridge.db", null, 1) {
+    SQLiteOpenHelper(context.applicationContext, "memorybridge.db", null, 2) {
 
     override fun onCreate(db: SQLiteDatabase) {
         db.execSQL("CREATE TABLE profile(k TEXT PRIMARY KEY, v TEXT NOT NULL)")
         db.execSQL(
             "CREATE TABLE memory(id INTEGER PRIMARY KEY AUTOINCREMENT, " +
-                "category TEXT NOT NULL, title TEXT NOT NULL, story TEXT NOT NULL)"
+                "category TEXT NOT NULL, title TEXT NOT NULL, story TEXT NOT NULL, photo_uri TEXT)"
         )
         db.execSQL(
             "CREATE TABLE person(id INTEGER PRIMARY KEY AUTOINCREMENT, " +
-                "name TEXT NOT NULL, relation TEXT NOT NULL, note TEXT NOT NULL)"
+                "name TEXT NOT NULL, relation TEXT NOT NULL, note TEXT NOT NULL, photo_uri TEXT)"
         )
         seed(db)
     }
 
-    override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {}
+    override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
+        if (oldVersion < 2) {
+            db.execSQL("ALTER TABLE memory ADD COLUMN photo_uri TEXT")
+            db.execSQL("ALTER TABLE person ADD COLUMN photo_uri TEXT")
+        }
+    }
 
     private fun seed(db: SQLiteDatabase) {
         fun p(k: String, v: String) = db.insert("profile", null, ContentValues().apply { put("k", k); put("v", v) })
@@ -84,16 +89,22 @@ class Store(context: Context) :
 
     // ---- memories ----
     fun memories(): List<Memory> =
-        readableDatabase.rawQuery("SELECT id,category,title,story FROM memory ORDER BY id", null).use { c ->
+        readableDatabase.rawQuery("SELECT id,category,title,story,photo_uri FROM memory ORDER BY id", null).use { c ->
             val out = mutableListOf<Memory>()
-            while (c.moveToNext()) out.add(Memory(c.getLong(0), c.getString(1), c.getString(2), c.getString(3)))
+            while (c.moveToNext()) out.add(Memory(c.getLong(0), c.getString(1), c.getString(2), c.getString(3), c.getString(4)))
             out
         }
 
-    fun addMemory(category: String, title: String, story: String) {
+    fun addMemory(category: String, title: String, story: String, photoUri: String? = null) {
         writableDatabase.insert("memory", null, ContentValues().apply {
-            put("category", category); put("title", title); put("story", story)
+            put("category", category); put("title", title); put("story", story); put("photo_uri", photoUri)
         })
+    }
+
+    fun updateMemory(id: Long, category: String, title: String, story: String, photoUri: String?) {
+        writableDatabase.update("memory", ContentValues().apply {
+            put("category", category); put("title", title); put("story", story); put("photo_uri", photoUri)
+        }, "id=?", arrayOf(id.toString()))
     }
 
     fun deleteMemory(id: Long) {
@@ -102,16 +113,22 @@ class Store(context: Context) :
 
     // ---- family ----
     fun people(): List<Person> =
-        readableDatabase.rawQuery("SELECT id,name,relation,note FROM person ORDER BY id", null).use { c ->
+        readableDatabase.rawQuery("SELECT id,name,relation,note,photo_uri FROM person ORDER BY id", null).use { c ->
             val out = mutableListOf<Person>()
-            while (c.moveToNext()) out.add(Person(c.getLong(0), c.getString(1), c.getString(2), c.getString(3)))
+            while (c.moveToNext()) out.add(Person(c.getLong(0), c.getString(1), c.getString(2), c.getString(3), c.getString(4)))
             out
         }
 
-    fun addPerson(name: String, relation: String, note: String) {
+    fun addPerson(name: String, relation: String, note: String, photoUri: String? = null) {
         writableDatabase.insert("person", null, ContentValues().apply {
-            put("name", name); put("relation", relation); put("note", note)
+            put("name", name); put("relation", relation); put("note", note); put("photo_uri", photoUri)
         })
+    }
+
+    fun updatePerson(id: Long, name: String, relation: String, note: String, photoUri: String?) {
+        writableDatabase.update("person", ContentValues().apply {
+            put("name", name); put("relation", relation); put("note", note); put("photo_uri", photoUri)
+        }, "id=?", arrayOf(id.toString()))
     }
 
     fun deletePerson(id: Long) {

@@ -22,8 +22,11 @@ import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.delay
 
 @Composable
-fun GamesScreen(onBack: () -> Unit, store: Store) {
-    var game by remember { mutableStateOf<String?>(null) }
+fun GamesScreen(onBack: () -> Unit, store: Store, initialGame: String? = null) {
+    var game by remember(initialGame) { mutableStateOf(initialGame) }
+    LaunchedEffect(initialGame) {
+        if (initialGame != null) store.bump("game_$initialGame")
+    }
     val current = game
     val titles = linkedMapOf(
         "hawker" to "🍜  Hawker Centre",
@@ -58,7 +61,10 @@ fun GamesScreen(onBack: () -> Unit, store: Store) {
             }
         }
     } else {
-        ScreenScaffold(titles[current]?.substringAfter("  ")?.trim() ?: "Game", onBack = { game = null }) {
+        ScreenScaffold(
+            titles[current]?.substringAfter("  ")?.trim() ?: "Game",
+            onBack = { if (initialGame == null) game = null else onBack() }
+        ) {
             when (current) {
                 "hawker" -> HawkerGame()
                 "match" -> MatchGame()

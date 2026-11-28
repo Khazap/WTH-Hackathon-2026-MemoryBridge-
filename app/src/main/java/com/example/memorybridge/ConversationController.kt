@@ -11,8 +11,6 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-enum class ConversationStatus { IDLE, PROCESSING, ERROR, ENDED }
-
 /** App-scoped conversation state. MemoryBridgeApp retains one instance while screens change. */
 class ConversationController(
     private val store: Store,
@@ -21,7 +19,9 @@ class ConversationController(
 ) {
     val messages = mutableStateListOf<ChatMessage>()
 
-    var status by mutableStateOf(ConversationStatus.IDLE)
+    var companionState by mutableStateOf(CompanionState.IDLE)
+        private set
+    var hasEnded by mutableStateOf(false)
         private set
     var lastError by mutableStateOf<String?>(null)
         private set
@@ -37,8 +37,7 @@ class ConversationController(
     private var activeJob: Job? = null
 
     val onlineConfigured: Boolean get() = inferenceClient.isConfigured
-    val isProcessing: Boolean get() = status == ConversationStatus.PROCESSING
-    val hasEnded: Boolean get() = status == ConversationStatus.ENDED
+    val isProcessing: Boolean get() = companionState == CompanionState.PROCESSING
 
     init {
         addGreeting()
@@ -74,7 +73,7 @@ class ConversationController(
         }
 
         val historySource = messages.dropLast(1)
-        status = ConversationStatus.PROCESSING
+        companionState = CompanionState.PROCESSING
         activeJob = scope.launch {
             try {
                 val (snapshot, context) = withContext(Dispatchers.IO) {
@@ -109,11 +108,11 @@ class ConversationController(
                     Companion.reply(input, fresh)
                 }
                 applyResponse(fallback)
-                status = ConversationStatus.ERROR
+                companionState = CompanionState.ERROR
             } finally {
                 activeJob = null
-                if (status == ConversationStatus.PROCESSING || status == ConversationStatus.ERROR) {
-                    status = ConversationStatus.IDLE
+                if (companionState == CompanionState.PROCESSING || companionState == CompanionState.ERROR) {
+                    companionState = CompanionState.IDLE
                 }
             }
         }
@@ -124,7 +123,7 @@ class ConversationController(
         if (!isProcessing) return
         activeJob?.cancel()
         activeJob = null
-        status = ConversationStatus.IDLE
+        companionState = CompanionState.IDLE
         lastError = null
         messages += ChatMessage(ChatRole.ASSISTANT, "I stopped that request.", ReplySource.LOCAL)
     }
@@ -135,7 +134,8 @@ class ConversationController(
         pendingRoute = null
         awaitingStory = false
         pendingStory = null
-        status = ConversationStatus.ENDED
+        hasEnded = true
+        companionState = CompanionState.IDLE
         messages += ChatMessage(
             ChatRole.ASSISTANT,
             "Okay. I will stop now. Start a new conversation whenever you want.",
@@ -151,7 +151,8 @@ class ConversationController(
         awaitingStory = false
         pendingStory = null
         lastError = null
-        status = ConversationStatus.IDLE
+        hasEnded = false
+        companionState = CompanionState.IDLE
         addGreeting()
     }
 
@@ -165,7 +166,7 @@ class ConversationController(
     fun savePendingStory(scope: CoroutineScope) {
         val story = pendingStory ?: return
         pendingStory = null
-        status = ConversationStatus.PROCESSING
+        companionState = CompanionState.PROCESSING
         activeJob = scope.launch {
             try {
                 withContext(Dispatchers.IO) {
@@ -179,7 +180,7 @@ class ConversationController(
                 )
             } finally {
                 activeJob = null
-                status = ConversationStatus.IDLE
+                companionState = CompanionState.IDLE
             }
         }
     }
@@ -189,26 +190,80 @@ class ConversationController(
         messages += ChatMessage(ChatRole.ASSISTANT, "Okay, I did not save it.", ReplySource.LOCAL)
     }
 
+    data class PendingActionResult(val handled: Boolean, val route: String? = null)
+
+    /** Handles short spoken/touch confirmations without sending a second model request. */
+    fun respondToPendingAction(rawInput: String, scope: CoroutineScope): PendingActionResult {
+        val text = rawInput.trim().lowercase()
+        val yes = text in setOf("yes", "yes please", "okay", "ok", "sure", "please do", "好", "可以")
+        val no = text in setOf("no", "no thanks", "cancel", "not now", "不要", "不用")
+        if (text in setOf("stop", "end", "stop conversation")) {
+            messages += ChatMessage(ChatRole.USER, rawInput.trim())
+            endConversation()
+            return PendingActionResult(true)
+        }
+        if (!yes && !no) return PendingActionResult(false)
+
+        messages += ChatMessage(ChatRole.USER, rawInput.trim())
+        pendingRoute?.let { route ->
+            return if (yes) {
+                pendingRoute = null
+                messages += ChatMessage(ChatRole.ASSISTANT, "Okay, opening it now.", ReplySource.LOCAL)
+                PendingActionResult(true, route)
+            } else {
+                declinePendingRoute()
+                PendingActionResult(true)
+            }
+        }
+        if (pendingStory != null) {
+            if (yes) savePendingStory(scope) else declinePendingStory()
+            return PendingActionResult(true)
+        }
+        return PendingActionResult(false)
+    }
+
     private fun applyResponse(response: StructuredReply) {
         messages += ChatMessage(ChatRole.ASSISTANT, response.reply, response.source)
         when (response.intent) {
-            CompanionIntent.STOP -> status = ConversationStatus.ENDED
+            CompanionIntent.STOP -> {
+                hasEnded = true
+                companionState = CompanionState.IDLE
+            }
             CompanionIntent.START_STORYTELLING -> awaitingStory = true
-            else -> routeFor(response.intent)?.let { pendingRoute = it }
+            else -> ConversationalIntentDispatcher.dispatch(response).route?.let { pendingRoute = it }
         }
+    }
+
+    fun beginListening(): Boolean {
+        if (hasEnded || isProcessing || companionState == CompanionState.SPEAKING) return false
+        lastError = null
+        companionState = CompanionState.LISTENING
+        return true
+    }
+
+    fun finishListening() {
+        if (companionState == CompanionState.LISTENING) companionState = CompanionState.IDLE
+    }
+
+    fun beginSpeaking() {
+        if (!hasEnded && companionState != CompanionState.LISTENING) companionState = CompanionState.SPEAKING
+    }
+
+    fun finishSpeaking() {
+        if (companionState == CompanionState.SPEAKING) companionState = CompanionState.IDLE
+    }
+
+    fun reportVoiceError(message: String) {
+        lastError = message
+        companionState = CompanionState.ERROR
+    }
+
+    fun clearVoiceError() {
+        if (companionState == CompanionState.ERROR) companionState = CompanionState.IDLE
     }
 
     private fun addGreeting() {
         messages += ChatMessage(ChatRole.ASSISTANT, Companion.greeting(initialName), ReplySource.LOCAL)
     }
 
-    private fun routeFor(intent: CompanionIntent): String? = when (intent) {
-        CompanionIntent.OPEN_GAMES,
-        CompanionIntent.OPEN_HAWKER_GAME,
-        CompanionIntent.OPEN_REMINISCENCE -> Routes.GAMES
-        CompanionIntent.OPEN_FAMILY -> Routes.FAMILY
-        CompanionIntent.OPEN_MEMORIES -> Routes.MEMORIES
-        CompanionIntent.OPEN_PHONE_HELP -> Routes.PHONE_HELP
-        else -> null
-    }
 }

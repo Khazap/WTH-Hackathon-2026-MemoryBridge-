@@ -25,6 +25,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -47,22 +48,45 @@ object Routes {
     const val FAMILY = "family"
     const val PHONE_HELP = "phone_help"
     const val CAREGIVER = "caregiver"
+    const val HAWKER = "hawker"
+    const val REMINISCENCE = "reminiscence"
 }
 
+private data class ActivationRequest(
+    val route: String = Routes.HOME,
+    val startListening: Boolean = false,
+    val sequence: Int = 0
+)
+
 class MainActivity : ComponentActivity() {
+    private var activation by mutableStateOf(ActivationRequest())
+    private var activationSequence = 0
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        val startRoute = intent?.getStringExtra("route") ?: Routes.HOME
+        activation = activationFrom(intent)
         setContent {
             MemoryBridgeTheme {
-                MemoryBridgeApp(startRoute)
+                MemoryBridgeApp(activation)
             }
         }
     }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        activation = activationFrom(intent)
+    }
+
+    private fun activationFrom(intent: Intent?): ActivationRequest = ActivationRequest(
+        route = intent?.getStringExtra("route") ?: Routes.HOME,
+        startListening = intent?.getBooleanExtra(CompanionActivation.EXTRA_START_LISTENING, false) == true,
+        sequence = ++activationSequence
+    )
 }
 
 @Composable
-fun MemoryBridgeApp(startRoute: String = Routes.HOME) {
+private fun MemoryBridgeApp(activation: ActivationRequest = ActivationRequest()) {
     val context = LocalContext.current
     val store = remember { Store(context) }
     val appScope = rememberCoroutineScope()
@@ -73,23 +97,43 @@ fun MemoryBridgeApp(startRoute: String = Routes.HOME) {
             initialName = store.getProfile("name")
         )
     }
-    var screen by rememberSaveable { mutableStateOf(startRoute) }
+    var screen by rememberSaveable { mutableStateOf(activation.route) }
+    var returnToConversation by rememberSaveable { mutableStateOf(false) }
 
-    // Phone back gesture returns to Home from any other screen
-    BackHandler(enabled = screen != Routes.HOME) { screen = Routes.HOME }
+    LaunchedEffect(activation.sequence) {
+        if (activation.sequence > 0) screen = activation.route
+    }
+
+    val back: () -> Unit = {
+        screen = if (returnToConversation) Routes.TALK else Routes.HOME
+        returnToConversation = false
+    }
+    BackHandler(enabled = screen != Routes.HOME) { back() }
     val go: (String) -> Unit = { screen = it }
-    val home: () -> Unit = { screen = Routes.HOME }
+    val goFromConversation: (String) -> Unit = {
+        returnToConversation = true
+        screen = it
+    }
+    val openManual: (String) -> Unit = {
+        returnToConversation = false
+        screen = it
+    }
 
     Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
         Column(Modifier.fillMaxSize().systemBarsPadding()) {
             when (screen) {
-                Routes.TALK -> TalkScreen(store, conversation, appScope, home, go)
-                Routes.GAMES -> GamesScreen(home, store)
-                Routes.MEMORIES -> MemoriesScreen(store, home)
-                Routes.FAMILY -> FamilyScreen(store, home, go)
-                Routes.PHONE_HELP -> PhoneHelpScreen(store, home)
-                Routes.CAREGIVER -> CaregiverScreen(store, home)
-                else -> HomeScreen(store, go)
+                Routes.TALK -> TalkScreen(
+                    store, conversation, appScope, back, goFromConversation,
+                    autoListenToken = if (activation.startListening) activation.sequence else 0
+                )
+                Routes.GAMES -> GamesScreen(back, store)
+                Routes.HAWKER -> GamesScreen(back, store, initialGame = "hawker")
+                Routes.REMINISCENCE -> GamesScreen(back, store, initialGame = "move")
+                Routes.MEMORIES -> MemoriesScreen(store, back)
+                Routes.FAMILY -> FamilyScreen(store, back, go)
+                Routes.PHONE_HELP -> PhoneHelpScreen(store, back)
+                Routes.CAREGIVER -> CaregiverScreen(store, back)
+                else -> HomeScreen(store, openManual)
             }
         }
     }
@@ -102,6 +146,13 @@ fun HomeScreen(store: Store, onOpen: (String) -> Unit) {
     val name = store.getProfile("name") ?: ""
     var petOn by remember { mutableStateOf(PetService.running) }
     val idea = remember { Suggestions.today(store) }
+    LaunchedEffect(Unit) {
+        if (store.getProfile("invitations_enabled") == "true") ProactiveCompanion.schedule(context, store)
+        if (store.getProfile("pet_enabled") == "true" && Settings.canDrawOverlays(context) && !PetService.running) {
+            context.startForegroundService(Intent(context, PetService::class.java))
+            petOn = true
+        }
+    }
     Column(
         Modifier
             .fillMaxSize()
@@ -139,12 +190,15 @@ fun HomeScreen(store: Store, onOpen: (String) -> Unit) {
         BigButton(if (petOn) "🐱  Hide my pet buddy" else "🐱  Show my pet buddy") {
             if (petOn) {
                 context.stopService(Intent(context, PetService::class.java))
+                store.setProfile("pet_enabled", "false")
                 petOn = false
             } else if (!Settings.canDrawOverlays(context)) {
+                store.setProfile("pet_enabled", "true")
                 context.startActivity(
                     Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:" + context.packageName))
                 )
             } else {
+                store.setProfile("pet_enabled", "true")
                 context.startForegroundService(Intent(context, PetService::class.java))
                 petOn = true
             }

@@ -29,6 +29,8 @@ object Companion {
             return StructuredReply(
                 deterministicSuggestion(snapshot),
                 CompanionIntent.SUGGEST_ACTIVITY,
+                parameters = suggestionParameters(snapshot),
+                requiresConfirmation = true,
                 source = ReplySource.OFFLINE_FALLBACK
             )
         }
@@ -47,10 +49,34 @@ object Companion {
                 source = ReplySource.OFFLINE_FALLBACK
             )
         }
+        if (hasAny(text, "making kopi", "make kopi", "miss kopi", "movement memory", "reminiscence")) {
+            return StructuredReply(
+                "Making kopi sounds familiar. Would you like to open Movement Memories?",
+                CompanionIntent.OPEN_REMINISCENCE,
+                requiresConfirmation = true,
+                source = ReplySource.OFFLINE_FALLBACK
+            )
+        }
+        if (hasAny(text, "hawker game", "hawker centre game", "chicken rice game")) {
+            return StructuredReply(
+                "Would you like to open the Hawker Centre game?",
+                CompanionIntent.OPEN_HAWKER_GAME,
+                requiresConfirmation = true,
+                source = ReplySource.OFFLINE_FALLBACK
+            )
+        }
         if (hasAny(text, "game", "play", "puzzle")) {
             return StructuredReply(
                 "Would you like to open Play Games?",
                 CompanionIntent.OPEN_GAMES,
+                requiresConfirmation = true,
+                source = ReplySource.OFFLINE_FALLBACK
+            )
+        }
+        if (hasAny(text, "show my memories", "working life memories", "life memory", "memory tree")) {
+            return StructuredReply(
+                "Would you like to open your life memories?",
+                CompanionIntent.OPEN_MEMORIES,
                 requiresConfirmation = true,
                 source = ReplySource.OFFLINE_FALLBACK
             )
@@ -130,5 +156,16 @@ object Companion {
         val person = snapshot.people.firstOrNull()
         if (person != null) return "Would you like to call ${person.name} or look at your family together?"
         return "Would you like to play a short game today?"
+    }
+
+    private fun suggestionParameters(snapshot: PersonalSnapshot): Map<String, String> {
+        val hobbyText = snapshot.memories
+            .firstOrNull { it.category.equals("Hobbies", ignoreCase = true) }
+            ?.let { "${it.title} ${it.story}" }?.lowercase().orEmpty()
+        return when {
+            "kopi" in hobbyText || "garden" in hobbyText -> mapOf("activity" to "reminiscence")
+            snapshot.memories.any { "hawker" in (it.title + it.story).lowercase() } -> mapOf("activity" to "hawker")
+            else -> mapOf("activity" to "games")
+        }
     }
 }
