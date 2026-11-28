@@ -19,3 +19,6 @@ local.properties
 backend/.env
 backend/.env.*
 !backend/.env.example
+
+# Demo installer (contains the baked-in API key) - share directly, never commit
+*.apk
