@@ -1,5 +1,10 @@
 package com.example.memorybridge
 
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.*
+import androidx.compose.material.icons.automirrored.rounded.*
+import androidx.compose.material3.Icon
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -29,17 +34,30 @@ fun GamesScreen(onBack: () -> Unit, store: Store, initialGame: String? = null) {
     }
     val current = game
     val titles = linkedMapOf(
-        "hawker" to "🍜  Hawker Centre",
-        "kopitiam" to "☕  Kopitiam Shop",
-        "shop" to "🛒  Neighbourhood Shop",
-        "kitchen" to "🍳  Home Kitchen",
-        "garden" to "🌻  Garden",
-        "match" to "🃏  Match the Pairs",
-        "sequence" to "🔴  Remember the Order",
-        "attention" to "🔍  Spot the Difference",
-        "math" to "➕  Sums",
-        "words" to "💬  Word Recall",
-        "move" to "🙌  Movement Memories"
+        "hawker" to "Hawker Centre",
+        "kopitiam" to "Kopitiam Shop",
+        "shop" to "Neighbourhood Shop",
+        "kitchen" to "Home Kitchen",
+        "garden" to "Garden",
+        "match" to "Match the Pairs",
+        "sequence" to "Remember the Order",
+        "attention" to "Spot the Difference",
+        "math" to "Sums",
+        "words" to "Word Recall",
+        "move" to "Movement Memories"
+    )
+    val icons = mapOf(
+        "hawker" to Icons.Rounded.RamenDining,
+        "kopitiam" to Icons.Rounded.LocalCafe,
+        "shop" to Icons.Rounded.Storefront,
+        "kitchen" to Icons.Rounded.SoupKitchen,
+        "garden" to Icons.Rounded.LocalFlorist,
+        "match" to Icons.Rounded.Style,
+        "sequence" to Icons.Rounded.FormatListNumbered,
+        "attention" to Icons.Rounded.ImageSearch,
+        "math" to Icons.Rounded.Calculate,
+        "words" to Icons.Rounded.Abc,
+        "move" to Icons.Rounded.PanTool
     )
     if (current == null) {
         ScreenScaffold(if (store.zh()) "玩游戏" else "Play Games", onBack) {
@@ -47,17 +65,12 @@ fun GamesScreen(onBack: () -> Unit, store: Store, initialGame: String? = null) {
             titles.entries.chunked(2).forEach { pair ->
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     pair.forEach { (id, label) ->
-                        TileButton(
-                            onClick = { game = id; store.bump("game_$id") },
-                            modifier = Modifier.weight(1f).height(96.dp)
-                        ) {
-                            Text(
-                                label.replace("  ", "\n"),
-                                fontSize = 18.sp, lineHeight = 22.sp,
-                                textAlign = androidx.compose.ui.text.style.TextAlign.Center
-                            )
-                        }
+                        IconTile(
+                            icons.getValue(id), label,
+                            modifier = Modifier.weight(1f).height(138.dp)
+                        ) { game = id; store.bump("game_$id") }
                     }
+                    if (pair.size == 1) Spacer(Modifier.weight(1f))
                 }
             }
         }
@@ -66,7 +79,7 @@ fun GamesScreen(onBack: () -> Unit, store: Store, initialGame: String? = null) {
         KopitiamScreen(store, onBack)
     } else {
         ScreenScaffold(
-            titles[current]?.substringAfter("  ")?.trim() ?: "Game",
+            titles[current] ?: "Game",
             onBack = { if (initialGame == null) game = null else onBack() }
         ) {
             when (current) {

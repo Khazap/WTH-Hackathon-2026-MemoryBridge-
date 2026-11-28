@@ -1,5 +1,9 @@
 package com.example.memorybridge
 
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.*
+import androidx.compose.material.icons.automirrored.rounded.*
+import androidx.compose.material3.Icon
 import android.Manifest
 import android.content.pm.PackageManager
 import android.media.ToneGenerator
@@ -301,7 +305,10 @@ fun TalkScreen(
                             .padding(horizontal = 16.dp, vertical = 14.dp),
                         verticalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
-                        Text("An idea for today", fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = Color(0xFF6B4A00))
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Icon(Icons.Rounded.Lightbulb, contentDescription = null, tint = Color(0xFF8A5A00), modifier = Modifier.size(20.dp))
+                            Text("  An idea for today", fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = Color(0xFF6B4A00))
+                        }
                         Text(ideaForToday, fontSize = 20.sp, lineHeight = 27.sp, color = MemoryKakiColors.Ink)
                         TextButton(onClick = { submitText("I like your idea: $ideaForToday") }, contentPadding = PaddingValues(0.dp)) {
                             Text("Let's talk about it", fontSize = 17.sp, color = MemoryKakiColors.Teal, fontWeight = FontWeight.SemiBold)
@@ -374,6 +381,18 @@ fun TalkScreen(
                 CircularProgressIndicator(Modifier.size(28.dp), color = Color.White, strokeWidth = 3.dp)
                 Spacer(Modifier.width(14.dp))
             }
+            if (state != CompanionState.PROCESSING) {
+                Icon(
+                    when {
+                        listening -> Icons.Rounded.Check
+                        state == CompanionState.ERROR -> Icons.Rounded.Refresh
+                        else -> Icons.Rounded.Mic
+                    },
+                    contentDescription = null,
+                    modifier = Modifier.size(34.dp)
+                )
+                Spacer(Modifier.width(12.dp))
+            }
             Text(
                 when {
                     conversation.hasEnded -> "Start talking again"
@@ -408,12 +427,12 @@ fun TalkScreen(
         } else if (!pendingQuestion && conversation.pendingStory == null) {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    ShortcutTile("Games", Modifier.weight(1f)) { go(Routes.GAMES) }
-                    ShortcutTile("Memories", Modifier.weight(1f)) { go(Routes.MEMORIES) }
+                    ShortcutTile(Icons.Rounded.SportsEsports, "Games", Modifier.weight(1f)) { go(Routes.GAMES) }
+                    ShortcutTile(Icons.Rounded.PhotoLibrary, "Memories", Modifier.weight(1f)) { go(Routes.MEMORIES) }
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    ShortcutTile("Family", Modifier.weight(1f)) { go(Routes.FAMILY) }
-                    ShortcutTile("Phone help", Modifier.weight(1f)) { go(Routes.PHONE_HELP) }
+                    ShortcutTile(Icons.Rounded.People, "Family", Modifier.weight(1f)) { go(Routes.FAMILY) }
+                    ShortcutTile(Icons.Rounded.PhoneInTalk, "Phone help", Modifier.weight(1f)) { go(Routes.PHONE_HELP) }
                 }
             }
         }
@@ -438,14 +457,19 @@ fun TalkScreen(
 }
 
 @Composable
-private fun ShortcutTile(label: String, modifier: Modifier, onClick: () -> Unit) {
+private fun ShortcutTile(icon: androidx.compose.ui.graphics.vector.ImageVector, label: String, modifier: Modifier, onClick: () -> Unit) {
     OutlinedButton(
         onClick = onClick,
-        modifier = modifier.height(64.dp),
-        shape = RoundedCornerShape(18.dp),
-        border = BorderStroke(2.dp, Color(0xFFBFD8D2)),
-        colors = ButtonDefaults.outlinedButtonColors(containerColor = Color.White)
-    ) { Text(label, fontSize = 21.sp, fontWeight = FontWeight.SemiBold, color = MemoryKakiColors.Ink) }
+        modifier = modifier.height(68.dp),
+        shape = RoundedCornerShape(20.dp),
+        border = BorderStroke(1.5.dp, MemoryKakiColors.Line),
+        colors = ButtonDefaults.outlinedButtonColors(containerColor = Color.White, contentColor = MemoryKakiColors.Ink),
+        contentPadding = PaddingValues(horizontal = 12.dp)
+    ) {
+        Icon(icon, contentDescription = null, tint = MemoryKakiColors.Teal, modifier = Modifier.size(28.dp))
+        Spacer(Modifier.width(10.dp))
+        Text(label, fontSize = 20.sp, fontWeight = FontWeight.SemiBold)
+    }
 }
 
 private fun personalGreeting(store: Store): String {

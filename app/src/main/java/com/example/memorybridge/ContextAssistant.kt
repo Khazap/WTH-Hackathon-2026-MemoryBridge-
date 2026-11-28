@@ -1,5 +1,9 @@
 package com.example.memorybridge
 
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.*
+import androidx.compose.material.icons.automirrored.rounded.*
+import androidx.compose.material3.Icon
 import android.Manifest
 import android.content.pm.PackageManager
 import android.provider.Settings
@@ -350,7 +354,7 @@ fun ContextAssistantSheet(
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
-                    TextButton(onClick = { stopSession(); onDismiss() }) { Text("✕", fontSize = 26.sp) }
+                    TextButton(onClick = { stopSession(); onDismiss() }) { Icon(Icons.Rounded.Close, contentDescription = "Close", modifier = Modifier.size(30.dp)) }
                 }
                 Text(stateGuidanceText(conversation.companionState), fontSize = 19.sp)
 
@@ -372,7 +376,7 @@ fun ContextAssistantSheet(
                         enabled = (conversation.companionState == CompanionState.IDLE ||
                             conversation.companionState == CompanionState.ERROR) && !conversation.hasEnded,
                         modifier = Modifier.weight(1f).height(64.dp)
-                    ) { Text(if (voiceSessionActive) "🎤 Listening…" else "🎤 Talk to me", fontSize = 19.sp) }
+                    ) { IconLabel(Icons.Rounded.Mic, if (voiceSessionActive) "Listening…" else "Talk to me", 19.sp) }
                     OutlinedButton(
                         onClick = { playGentleCue(); stopSession() },
                         enabled = voiceSessionActive || conversation.companionState != CompanionState.IDLE,

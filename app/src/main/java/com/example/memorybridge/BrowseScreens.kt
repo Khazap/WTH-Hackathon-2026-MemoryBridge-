@@ -1,5 +1,9 @@
 package com.example.memorybridge
 
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.*
+import androidx.compose.material.icons.automirrored.rounded.*
+import androidx.compose.material3.Icon
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -30,21 +34,21 @@ fun PhoneHelpScreen(store: Store, onBack: () -> Unit) {
     val speak = rememberSpeaker(store.getProfile("language") ?: "English")
     val tasks = remember {
         mapOf(
-            "📞  Call a family member" to listOf(
+            "Call a family member" to listOf(
                 "Find the green phone icon on your home screen and tap it.",
                 "Tap Contacts at the bottom.",
                 "Tap the name of the person you want to call.",
                 "Tap the green call button. Wait for them to answer.",
                 "To finish, tap the red button."
             ),
-            "💬  Send a message" to listOf(
+            "Send a message" to listOf(
                 "Find the Messages icon on your home screen and tap it.",
                 "Tap the Start chat button.",
                 "Choose the person you want to message.",
                 "Tap the box at the bottom and type or speak your message.",
                 "Tap the arrow button to send."
             ),
-            "🖼  See my photos" to listOf(
+            "See my photos" to listOf(
                 "Find the Photos icon on your home screen and tap it.",
                 "Scroll up and down to see your pictures.",
                 "Tap a picture to make it bigger.",
@@ -59,7 +63,12 @@ fun PhoneHelpScreen(store: Store, onBack: () -> Unit) {
     if (t == null) {
         ScreenScaffold("Phone Help", onBack) {
             BigText("What would you like to do?")
-            tasks.keys.forEach { name -> BigButton(name) { task = name; step = 0 } }
+            val taskIcons = mapOf(
+                "Call a family member" to Icons.Rounded.Call,
+                "Send a message" to Icons.Rounded.Sms,
+                "See my photos" to Icons.Rounded.PhotoLibrary
+            )
+            tasks.keys.forEach { name -> BigButton(name, taskIcons[name]) { task = name; step = 0 } }
         }
     } else {
         val steps = tasks.getValue(t)
@@ -69,7 +78,7 @@ fun PhoneHelpScreen(store: Store, onBack: () -> Unit) {
             Button(
                 onClick = { speak(steps[step]) },
                 modifier = Modifier.fillMaxWidth().height(72.dp)
-            ) { Text("🔊  Read it to me", fontSize = 24.sp) }
+            ) { IconLabel(Icons.AutoMirrored.Rounded.VolumeUp, "Read it to me", 22.sp) }
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 TileButton(
                     onClick = { if (step > 0) step-- },

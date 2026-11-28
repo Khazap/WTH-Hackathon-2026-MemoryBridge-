@@ -37,6 +37,7 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -55,6 +56,10 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.content.ContextCompat
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.*
+import androidx.compose.material.icons.automirrored.rounded.*
+import androidx.compose.material3.Icon
 import java.util.Locale
 
 /**
@@ -430,7 +435,7 @@ fun KopitiamScreen(store: Store, onBack: () -> Unit) {
                 Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                TextButton(onClick = { leave() }) { Text("⬅ Back", fontSize = 18.sp) }
+                FilledTonalButton(onClick = { leave() }, shape = RoundedCornerShape(16.dp)) { IconLabel(Icons.AutoMirrored.Rounded.ArrowBack, "Back", 17.sp) }
                 Spacer(Modifier.weight(1f))
                 KopitiamStageProgress(guide?.stage ?: KopitiamStage.LISTEN)
             }
@@ -448,8 +453,8 @@ fun KopitiamScreen(store: Store, onBack: () -> Unit) {
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     OutlinedButton(onClick = {
                         guide?.let { say("${kopitiamSpokenStep(it.title)}. ${it.text}") }
-                    }) { Text("🔊 Say again", fontSize = 16.sp) }
-                    OutlinedButton(onClick = { sayOrder() }) { Text("🧾 The order", fontSize = 16.sp) }
+                    }) { IconLabel(Icons.AutoMirrored.Rounded.VolumeUp, "Say again", 16.sp) }
+                    OutlinedButton(onClick = { sayOrder() }) { IconLabel(Icons.AutoMirrored.Rounded.ReceiptLong, "The order", 16.sp) }
                 }
                 val helpers = guide?.actions.orEmpty().withIndex().filter { it.value.enabled }
                 if (helpers.isNotEmpty()) {
@@ -530,7 +535,7 @@ fun KopitiamScreen(store: Store, onBack: () -> Unit) {
                         }
                     },
                     modifier = Modifier.height(64.dp)
-                ) { Text(if (cameraOn) "👆 Use touch" else "✋ Use hands", fontSize = 16.sp) }
+                ) { IconLabel(if (cameraOn) Icons.Rounded.TouchApp else Icons.Rounded.PanTool, if (cameraOn) "Use touch" else "Use hands", 16.sp) }
                 val stage = guide?.stage
                 Button(
                     onClick = { board.next() },
@@ -553,9 +558,9 @@ fun KopitiamScreen(store: Store, onBack: () -> Unit) {
                     .verticalScroll(rememberScrollState()).padding(20.dp),
                 verticalArrangement = Arrangement.spacedBy(14.dp)
             ) {
-                TextButton(onClick = { leave() }) { Text("⬅ Back", fontSize = 20.sp) }
+                FilledTonalButton(onClick = { leave() }, modifier = Modifier.height(56.dp), shape = RoundedCornerShape(18.dp)) { IconLabel(Icons.AutoMirrored.Rounded.ArrowBack, "Back", 20.sp) }
                 Text(
-                    "☕ Kopitiam Memory Shop", fontSize = 30.sp, lineHeight = 36.sp,
+                    "Kopitiam Memory Shop", fontSize = 30.sp, lineHeight = 36.sp,
                     fontWeight = FontWeight.Bold, color = MemoryKakiColors.Teal
                 )
                 Text(
@@ -563,13 +568,16 @@ fun KopitiamScreen(store: Store, onBack: () -> Unit) {
                     fontSize = 20.sp, lineHeight = 28.sp, color = MemoryKakiColors.Ink
                 )
                 GentlePanel {
-                    Text("👨🏻  Your customer is ready", fontSize = 22.sp, fontWeight = FontWeight.Bold)
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        IconBadge(Icons.Rounded.Person, size = 44.dp)
+                        Text("  Your customer is ready", fontSize = 22.sp, fontWeight = FontWeight.Bold)
+                    }
                     Button(
                         onClick = { sayOrder() },
                         enabled = guide != null,
                         modifier = Modifier.fillMaxWidth().height(64.dp),
                         colors = ButtonDefaults.buttonColors(containerColor = MemoryKakiColors.Teal)
-                    ) { Text(if (guide == null) "Opening the shop…" else "🔊 Hear the order", fontSize = 22.sp) }
+                    ) { if (guide == null) Text("Opening the shop…", fontSize = 22.sp) else IconLabel(Icons.AutoMirrored.Rounded.VolumeUp, "Hear the order", 22.sp) }
                     OutlinedButton(onClick = { showWords = !showWords }, modifier = Modifier.fillMaxWidth()) {
                         Text(if (showWords) "Hide the words" else "Show the words", fontSize = 18.sp)
                     }
@@ -579,8 +587,8 @@ fun KopitiamScreen(store: Store, onBack: () -> Unit) {
                 }
                 Text("How do you want to play?", fontSize = 22.sp, fontWeight = FontWeight.Bold)
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    KopitiamModeCard("✋", "My hands", "Uses the camera. Video stays on this phone.", useHands, Modifier.weight(1f)) { useHands = true }
-                    KopitiamModeCard("👆", "Touch", "Drag items with your finger.", !useHands, Modifier.weight(1f)) { useHands = false }
+                    KopitiamModeCard(Icons.Rounded.PanTool, "My hands", "Uses the camera. Video stays on this phone.", useHands, Modifier.weight(1f)) { useHands = true }
+                    KopitiamModeCard(Icons.Rounded.TouchApp, "Touch", "Drag items with your finger.", !useHands, Modifier.weight(1f)) { useHands = false }
                 }
                 GentlePanel {
                     if (useHands) {
@@ -621,7 +629,12 @@ fun KopitiamScreen(store: Store, onBack: () -> Unit) {
                 verticalArrangement = Arrangement.spacedBy(14.dp),
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
-                Text(if (result.perfect) "🎉" else "🙂", fontSize = 72.sp)
+                IconBadge(
+                    if (result.perfect) Icons.Rounded.Celebration else Icons.Rounded.SentimentSatisfied,
+                    size = 104.dp,
+                    tint = if (result.perfect) Color(0xFF8A5A00) else MemoryKakiColors.Teal,
+                    background = if (result.perfect) Color(0xFFFFE6BF) else MemoryKakiColors.TealContainer
+                )
                 Text(
                     if (result.perfect) "Wah, good job!" else "Thank you for trying!",
                     fontSize = 32.sp, fontWeight = FontWeight.Bold, color = MemoryKakiColors.Teal
@@ -629,11 +642,18 @@ fun KopitiamScreen(store: Store, onBack: () -> Unit) {
                 Text("${result.score} / ${result.total}", fontSize = 44.sp, fontWeight = FontWeight.Bold, color = MemoryKakiColors.Ink)
                 GentlePanel {
                     result.checks.forEach { check ->
-                        Text(
-                            (if (check.ok) "✅  " else "⭕  ") + check.name,
-                            fontSize = 20.sp,
-                            color = if (check.ok) MemoryKakiColors.Ink else MemoryKakiColors.Coral
-                        )
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Icon(
+                                if (check.ok) Icons.Rounded.CheckCircle else Icons.Rounded.RadioButtonUnchecked,
+                                contentDescription = if (check.ok) "Done" else "Missed",
+                                tint = if (check.ok) MemoryKakiColors.Teal else MemoryKakiColors.Coral
+                            )
+                            Text(
+                                "  " + check.name,
+                                fontSize = 20.sp,
+                                color = if (check.ok) MemoryKakiColors.Ink else MemoryKakiColors.Coral
+                            )
+                        }
                     }
                     if (!result.perfect) {
                         Text("The customer wanted: ${result.order.display()}", fontSize = 18.sp, lineHeight = 26.sp)
@@ -655,7 +675,7 @@ fun KopitiamScreen(store: Store, onBack: () -> Unit) {
                 OutlinedButton(onClick = { leave() }, modifier = Modifier.fillMaxWidth().height(64.dp)) {
                     Text("Back to MemoryKaki", fontSize = 20.sp)
                 }
-                TextButton(onClick = { say(lastSpoken) }) { Text("🔊 Hear that again", fontSize = 18.sp) }
+                TextButton(onClick = { say(lastSpoken) }) { IconLabel(Icons.AutoMirrored.Rounded.VolumeUp, "Hear that again", 18.sp) }
             }
         }
     }
@@ -695,7 +715,7 @@ private fun KopitiamStageProgress(stage: KopitiamStage) {
 
 @Composable
 private fun KopitiamModeCard(
-    icon: String,
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
     title: String,
     detail: String,
     selected: Boolean,
@@ -714,7 +734,7 @@ private fun KopitiamModeCard(
             .padding(14.dp),
         verticalArrangement = Arrangement.spacedBy(4.dp)
     ) {
-        Text(icon, fontSize = 34.sp)
+        IconBadge(icon, size = 52.dp, background = if (selected) Color.White else MemoryKakiColors.TealContainer)
         Text(title, fontSize = 20.sp, fontWeight = FontWeight.Bold)
         Text(detail, fontSize = 15.sp, lineHeight = 20.sp)
     }

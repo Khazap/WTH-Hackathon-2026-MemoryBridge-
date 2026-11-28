@@ -1,5 +1,9 @@
 package com.example.memorybridge
 
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.*
+import androidx.compose.material.icons.automirrored.rounded.*
+import androidx.compose.material3.Icon
 import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
@@ -234,7 +238,7 @@ private fun MemoryBridgeApp(activation: ActivationRequest = ActivationRequest())
                     modifier = Modifier
                         .align(Alignment.BottomEnd)
                         .padding(end = 18.dp, bottom = 24.dp)
-                ) { Text("🎧  Help", fontSize = 20.sp) }
+                ) { IconLabel(Icons.AutoMirrored.Rounded.HelpOutline, "Help", 19.sp) }
             }
         }
     }

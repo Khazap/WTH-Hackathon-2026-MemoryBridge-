@@ -1,5 +1,9 @@
 package com.example.memorybridge
 
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.*
+import androidx.compose.material.icons.automirrored.rounded.*
+import androidx.compose.material3.Icon
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -40,29 +44,45 @@ fun MemoriesScreen(store: Store, onBack: () -> Unit) {
             LocalPhoto(m.photoUri, "Photo for ${m.title}")
             BigText(m.story)
             val appr = store.getProfile("appr_${m.id}")
-            if (appr != null) BigText("❤️  Your family loved this story: $appr")
+            if (appr != null) Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(Icons.Rounded.Favorite, contentDescription = null, tint = MemoryKakiColors.Coral)
+                Text("  Your family loved this story: $appr", fontSize = 20.sp)
+            }
             Button(onClick = { speak(m.story) }, modifier = Modifier.fillMaxWidth().height(72.dp)) {
-                Text("🔊  Read it to me", fontSize = 24.sp)
+                IconLabel(Icons.AutoMirrored.Rounded.VolumeUp, "Read it to me", 22.sp)
             }
         }
         return
     }
     ScreenScaffold(if (store.zh()) "我的回忆" else "My Memories", onBack) {
-        Text("🌳  My Life", fontSize = 30.sp, fontWeight = FontWeight.Bold)
+        BigText("Choose a part of your life to look back on.")
         CATEGORIES.forEach { cat ->
             val items = all.filter { it.category == cat }
             val isOpen = open == cat
             TileButton(
                 onClick = { open = if (isOpen) null else cat },
                 modifier = Modifier.fillMaxWidth().height(72.dp)
-            ) { Text("${if (isOpen) "▼" else "▶"}  $cat  (${items.size})", fontSize = 24.sp) }
+            ) {
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    IconBadge(categoryIcon(cat), size = 44.dp)
+                    Text("  $cat", fontSize = 22.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+                    Text("${items.size}", fontSize = 18.sp, color = MemoryKakiColors.InkSoft)
+                    Icon(if (isOpen) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore, contentDescription = null)
+                }
+            }
             if (isOpen) {
                 if (items.isEmpty()) BigText("      Nothing here yet.")
                 items.forEach { mem ->
                     TileButton(
                         onClick = { memory = mem; store.bump("memory") },
                         modifier = Modifier.fillMaxWidth().padding(start = 32.dp).height(64.dp)
-                    ) { Text("🍃  ${mem.title}", fontSize = 20.sp) }
+                    ) {
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    Icon(Icons.AutoMirrored.Rounded.Article, contentDescription = null, tint = MemoryKakiColors.Teal)
+                    Text("  ${mem.title}", fontSize = 20.sp, modifier = Modifier.weight(1f))
+                    Icon(Icons.Rounded.ChevronRight, contentDescription = null, tint = MemoryKakiColors.InkSoft)
+                }
+            }
                 }
             }
         }
@@ -103,7 +123,7 @@ private fun Node(emoji: String, name: String, sub: String, modifier: Modifier = 
         colors = CardDefaults.cardColors()
     ) {
         Column(Modifier.padding(12.dp).fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
-            Text(emoji, fontSize = 40.sp)
+            InitialsAvatar(name, size = 64.dp)
             Text(name, fontSize = 22.sp, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center)
             Text(sub, fontSize = 16.sp, textAlign = TextAlign.Center)
         }
@@ -125,7 +145,7 @@ fun FamilyScreen(store: Store, onBack: () -> Unit, go: (String) -> Unit, initial
         val callContext = LocalContext.current
         ScreenScaffold(p.name, onBack = { selected = null }) {
             if (p.photoUri != null) LocalPhoto(p.photoUri, "Photo of ${p.name}")
-            else Text(avatar(p.relation), fontSize = 80.sp)
+            else InitialsAvatar(p.name, size = 112.dp)
             BigText("${p.name} is my ${p.relation}.")
             if (p.note.isNotBlank()) BigText(p.note)
             val shared = memories.filter { it.story.contains(p.name, true) || it.title.contains(p.name, true) }
@@ -138,7 +158,7 @@ fun FamilyScreen(store: Store, onBack: () -> Unit, go: (String) -> Unit, initial
                     speak("${p.name} is my ${p.relation}. ${p.note} " + shared.joinToString(" ") { it.story })
                 },
                 modifier = Modifier.fillMaxWidth().height(72.dp)
-            ) { Text("🔊  Read it to me", fontSize = 24.sp) }
+            ) { IconLabel(Icons.AutoMirrored.Rounded.VolumeUp, "Read it to me", 22.sp) }
             TileButton(
                 onClick = {
                     val phone = p.phone?.trim()
@@ -151,7 +171,7 @@ fun FamilyScreen(store: Store, onBack: () -> Unit, go: (String) -> Unit, initial
                     }
                 },
                 modifier = Modifier.fillMaxWidth().height(72.dp)
-            ) { Text("📞  Help me call ${p.name}", fontSize = 22.sp) }
+            ) { IconLabel(Icons.Rounded.Call, "Help me call ${p.name}", 21.sp) }
         }
         return
     }
@@ -185,4 +205,14 @@ fun FamilyScreen(store: Store, onBack: () -> Unit, go: (String) -> Unit, initial
         ) { Text("Show more family", fontSize = 22.sp) }
         BigText("Tap a person to see more.")
     }
+}
+
+/** One icon per life-memory branch. */
+private fun categoryIcon(category: String) = when (category.lowercase()) {
+    "childhood" -> Icons.Rounded.ChildCare
+    "working life" -> Icons.Rounded.Work
+    "family" -> Icons.Rounded.People
+    "hobbies" -> Icons.Rounded.Palette
+    "stories" -> Icons.Rounded.AutoStories
+    else -> Icons.Rounded.Bookmark
 }

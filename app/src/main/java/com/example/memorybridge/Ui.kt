@@ -47,6 +47,20 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.rounded.ChevronRight
+import androidx.compose.material3.Icon
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.TextUnit
 import java.util.Locale
 
 /**
@@ -68,7 +82,7 @@ fun ScreenScaffold(title: String, onBack: () -> Unit, content: @Composable Colum
             modifier = Modifier.height(56.dp),
             shape = RoundedCornerShape(18.dp),
             contentPadding = PaddingValues(horizontal = 20.dp)
-        ) { Text("‹  Back", fontSize = 21.sp, fontWeight = FontWeight.SemiBold) }
+        ) { IconLabel(Icons.AutoMirrored.Rounded.ArrowBack, "Back", 20.sp) }
         Text(
             title, fontSize = 32.sp, lineHeight = 40.sp, fontWeight = FontWeight.Bold,
             color = MemoryKakiColors.Ink
@@ -79,7 +93,7 @@ fun ScreenScaffold(title: String, onBack: () -> Unit, content: @Composable Colum
 
 /** A large, calm choice tile: white card, soft border, left-aligned label. */
 @Composable
-fun BigButton(label: String, onClick: () -> Unit) {
+fun BigButton(label: String, icon: ImageVector? = null, onClick: () -> Unit) {
     OutlinedButton(
         onClick = onClick,
         modifier = Modifier
@@ -90,10 +104,68 @@ fun BigButton(label: String, onClick: () -> Unit) {
         colors = ButtonDefaults.outlinedButtonColors(containerColor = Color.White, contentColor = MemoryKakiColors.Ink),
         contentPadding = PaddingValues(horizontal = 22.dp, vertical = 14.dp)
     ) {
-        Text(
-            label, fontSize = 23.sp, lineHeight = 30.sp, fontWeight = FontWeight.SemiBold,
-            modifier = Modifier.fillMaxWidth()
-        )
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            if (icon != null) {
+                IconBadge(icon)
+                Spacer(Modifier.width(16.dp))
+            }
+            Text(
+                label, fontSize = 23.sp, lineHeight = 30.sp, fontWeight = FontWeight.SemiBold,
+                modifier = Modifier.weight(1f)
+            )
+            Icon(Icons.Rounded.ChevronRight, contentDescription = null, tint = MemoryKakiColors.InkSoft)
+        }
+    }
+}
+
+/** An icon in a soft teal circle: the app's standard way to illustrate a choice. */
+@Composable
+fun IconBadge(icon: ImageVector, size: Dp = 48.dp, tint: Color = MemoryKakiColors.Teal, background: Color = MemoryKakiColors.TealContainer) {
+    Box(
+        Modifier.size(size).clip(CircleShape).background(background),
+        contentAlignment = Alignment.Center
+    ) { Icon(icon, contentDescription = null, tint = tint, modifier = Modifier.size(size * 0.52f)) }
+}
+
+/** Icon + text for use inside buttons. */
+@Composable
+fun IconLabel(icon: ImageVector, text: String, fontSize: TextUnit = 20.sp, fontWeight: FontWeight = FontWeight.SemiBold) {
+    Icon(icon, contentDescription = null, modifier = Modifier.size((fontSize.value * 1.25f).dp))
+    Spacer(Modifier.width(10.dp))
+    Text(text, fontSize = fontSize, fontWeight = fontWeight)
+}
+
+/** A menu tile: icon badge above a short label, on a white card. */
+@Composable
+fun IconTile(icon: ImageVector, label: String, modifier: Modifier = Modifier, onClick: () -> Unit) {
+    OutlinedButton(
+        onClick = onClick,
+        modifier = modifier,
+        shape = RoundedCornerShape(22.dp),
+        border = BorderStroke(1.5.dp, MemoryKakiColors.Line),
+        colors = ButtonDefaults.outlinedButtonColors(containerColor = Color.White, contentColor = MemoryKakiColors.Ink),
+        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 14.dp)
+    ) {
+        Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            IconBadge(icon, size = 52.dp)
+            Text(label, fontSize = 19.sp, lineHeight = 24.sp, fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center)
+        }
+    }
+}
+
+/** A person's initials in a coloured circle, used when there is no photo. */
+@Composable
+fun InitialsAvatar(name: String, size: Dp = 64.dp) {
+    val initials = name.split(" ").filter { it.isNotBlank() }.take(2).joinToString("") { it.first().uppercase() }.ifEmpty { "?" }
+    val palette = listOf(
+        Color(0xFFCFE8E2) to Color(0xFF00504E),
+        Color(0xFFFFE6BF) to Color(0xFF6B4A00),
+        Color(0xFFFFDAD3) to Color(0xFF7A2A1E),
+        Color(0xFFDDE3F6) to Color(0xFF2E3F73)
+    )
+    val (bg, fg) = palette[(name.hashCode() and 0x7fffffff) % palette.size]
+    Box(Modifier.size(size).clip(CircleShape).background(bg), contentAlignment = Alignment.Center) {
+        Text(initials, fontSize = (size.value * 0.38f).sp, fontWeight = FontWeight.Bold, color = fg)
     }
 }
 
