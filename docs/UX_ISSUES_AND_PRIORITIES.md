@@ -10,6 +10,24 @@ quality; **P2** = polish.
 
 ---
 
+## Status update (2026-11-29, early morning)
+
+- **P0-1 (interrupting):** silence windows raised to 2.5 s / 2.0 s (`SpeechTiming` in
+  `VoiceConversation.kt`), mic reopen delay 1.2 s; the user can tap "Done talking" (or press the
+  dock) to finish early. Needs a physical-device voice test.
+- **P0-2 (requests not executing):** fixed. Direct requests ("open my games") navigate right
+  after the spoken reply (`ConversationController.autoRoute`); AI-initiated suggestions,
+  calls and app opening still confirm. Natural yes/no answers (`ConfirmationWords`), and a
+  safety net for replies that announce an action without attaching it (`AnnouncedAction`).
+  Verified on the emulator.
+- **P0-3 (step-by-step guidance):** done for Kopitiam (native step guide); other activities not yet.
+- **P0-4 (Kopitiam):** done — native start, play and result screens (see AI_DEVELOPMENT_CONTEXT §12).
+- **P1-1:** Talk screen redesigned — one state-aware primary button, four shortcuts (Games,
+  Memories, Family, Phone help), typing behind "Type instead"; mic usable after errors;
+  "End chat" no longer a dead end ("Start talking again").
+
+---
+
 ## P0-1 — AI assistant interrupts the user's speech (observed in testing)
 
 **Current behaviour.** The recognizer is configured one-shot with aggressive silence

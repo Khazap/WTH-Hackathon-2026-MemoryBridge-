@@ -53,6 +53,9 @@ import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.delay
+import androidx.compose.runtime.snapshotFlow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlin.math.abs
 import kotlin.math.sin
 
@@ -230,6 +233,14 @@ fun ContextAssistantSheet(
 
     // Speak new assistant messages while the sheet is open (never duplicates TalkScreen: only one is composed).
     var spokenCount by remember { mutableIntStateOf(conversation.messages.size) }
+    // A screen the user directly asked for opens once MemoryKaki has said so out loud.
+    LaunchedEffect(conversation.autoRoute) {
+        if (conversation.autoRoute == null) return@LaunchedEffect
+        withTimeoutOrNull(2_500) { snapshotFlow { conversation.companionState }.first { it == CompanionState.SPEAKING } }
+        withTimeoutOrNull(12_000) { snapshotFlow { conversation.companionState }.first { it != CompanionState.SPEAKING } }
+        voiceSessionActive = false
+        conversation.takeAutoRoute()?.let { go(it) }
+    }
     LaunchedEffect(conversation.messages.size) {
         if (conversation.messages.size > spokenCount) {
             conversation.messages.drop(spokenCount)
@@ -241,7 +252,7 @@ fun ContextAssistantSheet(
 
     LaunchedEffect(relistenSignal) {
         if (relistenSignal > 0 && voiceSessionActive && !conversation.hasEnded) {
-            delay(700) // ensure the recognizer never captures the final TTS audio
+            delay(SpeechTiming.RELISTEN_DELAY_MS) // ensure the recognizer never captures the final TTS audio
             if (conversation.companionState == CompanionState.IDLE) {
                 voiceInput?.let { if (conversation.beginListening()) it.start() }
             }
@@ -251,7 +262,7 @@ fun ContextAssistantSheet(
     // now (the greeting itself asked the user to talk when it ends).
     LaunchedEffect(hwListenSignal) {
         if (hwListenSignal > 0 && !conversation.hasEnded) {
-            delay(400)
+            delay(SpeechTiming.HARDWARE_LISTEN_DELAY_MS)
             if (conversation.companionState == CompanionState.IDLE) {
                 voiceInput?.let { if (conversation.beginListening()) it.start() }
             }
@@ -305,7 +316,7 @@ fun ContextAssistantSheet(
     // keeping the current screen and activity progress.
     LaunchedEffect(autoListen) {
         if (autoListen && !conversation.hasEnded) {
-            delay(400)
+            delay(SpeechTiming.HARDWARE_LISTEN_DELAY_MS)
             if (conversation.listenAfterSpeech) output.speak(conversation.lastAssistantMessage())
             else startListening()
         }
@@ -358,7 +369,8 @@ fun ContextAssistantSheet(
                             voiceSessionActive = true
                             startListening()
                         },
-                        enabled = conversation.companionState == CompanionState.IDLE && !conversation.hasEnded,
+                        enabled = (conversation.companionState == CompanionState.IDLE ||
+                            conversation.companionState == CompanionState.ERROR) && !conversation.hasEnded,
                         modifier = Modifier.weight(1f).height(64.dp)
                     ) { Text(if (voiceSessionActive) "🎤 Listening…" else "🎤 Talk to me", fontSize = 19.sp) }
                     OutlinedButton(

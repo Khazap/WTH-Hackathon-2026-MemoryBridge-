@@ -15,12 +15,9 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.Button
-import androidx.compose.material3.Card
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
@@ -42,7 +39,20 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
 import kotlinx.coroutines.CoroutineScope
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.LocalTextStyle
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.ui.graphics.Color
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.withTimeoutOrNull
 
 /** The primary elderly-facing screen: one companion, one conversation, no developer controls. */
 @Composable
@@ -65,7 +75,7 @@ fun TalkScreen(
     var relistenSignal by remember { mutableIntStateOf(0) }
     // Hardware dock greeting flow: set when the greeting speech finishes, consumed delayed below.
     var hwListenSignal by remember { mutableIntStateOf(0) }
-    var showAlternatives by rememberSaveable { mutableStateOf(false) }
+    var showTyping by rememberSaveable { mutableStateOf(false) }
 
     val output = rememberSpeechOutput(
         language = language,
@@ -184,7 +194,7 @@ fun TalkScreen(
     }
     LaunchedEffect(relistenSignal) {
         if (relistenSignal > 0 && voiceSessionActive && !conversation.hasEnded) {
-            delay(700) // ensures the recognizer never captures the final TTS audio
+            delay(SpeechTiming.RELISTEN_DELAY_MS) // the recognizer must never hear our own speech
             if (conversation.companionState == CompanionState.IDLE) startListening()
         }
     }
@@ -192,7 +202,7 @@ fun TalkScreen(
     // now (the greeting itself asked the user to talk when it ends).
     LaunchedEffect(hwListenSignal) {
         if (hwListenSignal > 0 && !conversation.hasEnded) {
-            delay(400)
+            delay(SpeechTiming.HARDWARE_LISTEN_DELAY_MS)
             if (conversation.companionState == CompanionState.IDLE) startListening()
         }
     }
@@ -206,123 +216,217 @@ fun TalkScreen(
         if (conversation.messages.isNotEmpty()) listState.animateScrollToItem(conversation.messages.lastIndex)
     }
 
+    // A screen the user directly asked for opens once MemoryKaki has said so out loud.
+    LaunchedEffect(conversation.autoRoute) {
+        if (conversation.autoRoute == null) return@LaunchedEffect
+        withTimeoutOrNull(2_500) { snapshotFlow { conversation.companionState }.first { it == CompanionState.SPEAKING } }
+        withTimeoutOrNull(12_000) { snapshotFlow { conversation.companionState }.first { it != CompanionState.SPEAKING } }
+        voiceSessionActive = false
+        conversation.takeAutoRoute()?.let(go)
+    }
+
+    val state = conversation.companionState
+    val pendingQuestion = conversation.pendingRoute != null || conversation.pendingSmartphoneAction != null
+    val lastAssistantIndex = conversation.messages.indexOfLast { it.role == ChatRole.ASSISTANT }
+
     Column(
-        Modifier.fillMaxSize().padding(horizontal = 18.dp, vertical = 10.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp)
+        Modifier.fillMaxSize().background(MemoryKakiColors.WarmCream).padding(horizontal = 18.dp, vertical = 10.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
+        // Header: the product name and the one way out to caregiver mode.
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Text("MemoryKaki", fontSize = 28.sp, fontWeight = FontWeight.Bold, color = MemoryKakiColors.Teal, modifier = Modifier.weight(1f))
-            TextButton(onClick = { showAlternatives = !showAlternatives }) { Text("More") }
-            TextButton(onClick = { go(Routes.CAREGIVER) }) { Text("Caregiver") }
+            Text("MemoryKaki", fontSize = 26.sp, fontWeight = FontWeight.Bold, color = MemoryKakiColors.Teal, modifier = Modifier.weight(1f))
+            TextButton(onClick = { go(Routes.CAREGIVER) }) { Text("Caregiver", fontSize = 16.sp, color = MemoryKakiColors.Ink) }
         }
 
-        GentlePanel {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-                AssistantOrb(conversation.companionState, Modifier.size(126.dp))
-                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(5.dp)) {
-                    Text(personalGreeting(store), fontSize = 25.sp, fontWeight = FontWeight.Bold, color = MemoryKakiColors.Ink)
-                    Text(stateGuidance(conversation.companionState), fontSize = 18.sp, lineHeight = 24.sp)
-                    if (conversation.companionState == CompanionState.PROCESSING) CircularProgressIndicator(Modifier.size(26.dp), strokeWidth = 3.dp)
-                }
+        // Companion and what is happening right now, in words.
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+            AssistantOrb(state, Modifier.size(96.dp))
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text(personalGreeting(store), fontSize = 26.sp, fontWeight = FontWeight.Bold, color = MemoryKakiColors.Ink)
+                Text(
+                    if (conversation.hasEnded) "Tap the big button when you want to talk again." else stateGuidance(state),
+                    fontSize = 19.sp, lineHeight = 25.sp, color = MemoryKakiColors.Ink
+                )
             }
         }
 
-        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            Button(
-                onClick = {
-                    playGentleCue()
-                    conversation.consumeListenAfterSpeech() // a manual press supersedes the greeting flow
-                    voiceSessionActive = true
-                    startListening()
-                },
-                enabled = conversation.companionState == CompanionState.IDLE && !conversation.hasEnded,
-                modifier = Modifier.weight(1f).height(72.dp)
-            ) { Text(if (voiceSessionActive) "🎤 Continue" else "🎤 Start talking", fontSize = 22.sp) }
-            OutlinedButton(
-                onClick = { playGentleCue(ToneGenerator.TONE_PROP_NACK); stopSession() },
-                enabled = voiceSessionActive || conversation.companionState != CompanionState.IDLE,
-                modifier = Modifier.weight(.55f).height(72.dp)
-            ) { Text("■ Stop", fontSize = 21.sp) }
-        }
-
-        // Phase 9: contextual suggested actions; submitting one uses the normal conversation path.
-        if (conversation.pendingRoute == null && conversation.pendingSmartphoneAction == null) {
-            ScreenCatalog.suggestions(AssistantContextHolder.current.route).take(2).forEach { suggestion ->
-                OutlinedButton(
-                    onClick = { submitText(suggestion.message) },
-                    modifier = Modifier.fillMaxWidth().height(48.dp),
-                    enabled = conversation.companionState == CompanionState.IDLE && !conversation.hasEnded
-                ) { Text(suggestion.label, fontSize = 16.sp) }
-            }
-        }
-
-        if (showAlternatives) {
-            Card(Modifier.fillMaxWidth()) {
-                Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Text("Other ways to continue", fontWeight = FontWeight.Bold, fontSize = 18.sp)
-                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        TextButton(onClick = { go(Routes.GAMES) }) { Text("Games") }
-                        TextButton(onClick = { go(Routes.MEMORIES) }) { Text("Memories") }
-                        TextButton(onClick = { go(Routes.FAMILY) }) { Text("Family") }
-                        TextButton(onClick = { go(Routes.REMINDERS) }) { Text("Reminders") }
-                        TextButton(onClick = { go(Routes.PHONE_HELP) }) { Text("Phone help") }
-                    }
-                    Text("Online conversations may send relevant profile, memory, and family text to the configured private proxy. Photos and recordings are not sent.", fontSize = 13.sp)
-                }
-            }
-        }
-
+        // The conversation. Only the newest reply carries "Read again".
         LazyColumn(
             state = listState,
             modifier = Modifier.weight(1f).fillMaxWidth(),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
+            verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
-            items(conversation.messages) { message ->
+            itemsIndexed(conversation.messages) { index, message ->
+                val mine = message.role == ChatRole.USER
                 Box(Modifier.fillMaxWidth()) {
-                    Card(
-                        modifier = Modifier.align(if (message.role == ChatRole.USER) Alignment.CenterEnd else Alignment.CenterStart)
-                            .fillMaxWidth(.9f)
+                    Column(
+                        Modifier
+                            .align(if (mine) Alignment.CenterEnd else Alignment.CenterStart)
+                            .fillMaxWidth(if (mine) .82f else .94f)
+                            .background(
+                                if (mine) Color(0xFFDCEFEA) else Color.White,
+                                RoundedCornerShape(20.dp)
+                            )
+                            .padding(horizontal = 16.dp, vertical = 12.dp),
+                        verticalArrangement = Arrangement.spacedBy(2.dp)
                     ) {
-                        Column(Modifier.padding(13.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
-                            Text(if (message.role == ChatRole.USER) "You" else "MemoryKaki", fontWeight = FontWeight.Bold, color = MemoryKakiColors.Teal)
-                            Text(message.text, fontSize = 21.sp, lineHeight = 28.sp)
-                            if (message.role == ChatRole.ASSISTANT) TextButton(onClick = { output.speak(message.text) }) { Text("🔊 Read again") }
+                        Text(
+                            if (mine) "You said" else "MemoryKaki",
+                            fontSize = 15.sp, fontWeight = FontWeight.SemiBold,
+                            color = if (mine) MemoryKakiColors.Ink else MemoryKakiColors.Teal
+                        )
+                        Text(
+                            message.text,
+                            fontSize = if (mine) 19.sp else 22.sp,
+                            lineHeight = if (mine) 26.sp else 30.sp,
+                            color = MemoryKakiColors.Ink
+                        )
+                        if (index == lastAssistantIndex) {
+                            TextButton(onClick = { output.speak(message.text) }, contentPadding = PaddingValues(0.dp)) {
+                                Text("Read it again", fontSize = 17.sp, color = MemoryKakiColors.Teal)
+                            }
                         }
                     }
                 }
             }
         }
 
-        conversation.lastError?.let { Text(it, fontSize = 17.sp, color = MemoryKakiColors.Coral) }
-
-        if (conversation.pendingRoute != null || conversation.pendingSmartphoneAction != null) {
-            FilledTonalButton(onClick = { submitText("Yes") }, Modifier.fillMaxWidth().height(56.dp)) { Text("Yes, let's do that", fontSize = 20.sp) }
-            TextButton(onClick = { submitText("No") }, Modifier.fillMaxWidth()) { Text("No thanks — let's keep talking", fontSize = 18.sp) }
+        conversation.lastError?.let {
+            Text(it, fontSize = 18.sp, lineHeight = 24.sp, color = MemoryKakiColors.Coral)
         }
-        conversation.pendingStory?.let { story ->
-            Text("Your story: $story", fontSize = 17.sp, maxLines = 3)
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Button(onClick = { submitText("Yes") }, Modifier.weight(1f)) { Text("Save my story") }
-                OutlinedButton(onClick = { submitText("No") }, Modifier.weight(1f)) { Text("Don't save") }
+
+        // One decision at a time: a pending question gets two big, plain answers.
+        if (pendingQuestion) {
+            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                Button(
+                    onClick = { submitText("Yes") },
+                    modifier = Modifier.weight(1f).height(68.dp),
+                    colors = ButtonDefaults.buttonColors(containerColor = MemoryKakiColors.Teal)
+                ) { Text("Yes", fontSize = 24.sp, fontWeight = FontWeight.Bold) }
+                OutlinedButton(onClick = { submitText("No") }, modifier = Modifier.weight(1f).height(68.dp)) {
+                    Text("No, thanks", fontSize = 22.sp, color = MemoryKakiColors.Ink)
+                }
+            }
+        }
+        conversation.pendingStory?.let {
+            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                Button(
+                    onClick = { submitText("Yes") },
+                    modifier = Modifier.weight(1f).height(68.dp),
+                    colors = ButtonDefaults.buttonColors(containerColor = MemoryKakiColors.Teal)
+                ) { Text("Save my story", fontSize = 21.sp) }
+                OutlinedButton(onClick = { submitText("No") }, modifier = Modifier.weight(1f).height(68.dp)) {
+                    Text("Don't save", fontSize = 21.sp, color = MemoryKakiColors.Ink)
+                }
             }
         }
 
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            OutlinedTextField(
-                value = input,
-                onValueChange = { input = it },
-                enabled = conversation.companionState == CompanionState.IDLE && !conversation.hasEnded,
-                placeholder = { Text("Or type a message") },
-                modifier = Modifier.weight(1f)
+        // The one primary action. Its label always says what tapping it will do now.
+        val listening = state == CompanionState.LISTENING
+        Button(
+            onClick = {
+                when {
+                    conversation.hasEnded -> {
+                        conversation.reset()
+                        spokenCount = 0
+                    }
+                    listening -> voiceInput?.stop() // finish now and send what was said
+                    else -> {
+                        playGentleCue()
+                        output.stop()
+                        conversation.finishSpeaking()
+                        conversation.consumeListenAfterSpeech() // a manual press supersedes the greeting flow
+                        voiceSessionActive = true
+                        startListening()
+                    }
+                }
+            },
+            enabled = state != CompanionState.PROCESSING,
+            modifier = Modifier.fillMaxWidth().height(92.dp),
+            shape = RoundedCornerShape(28.dp),
+            colors = ButtonDefaults.buttonColors(
+                containerColor = if (listening) MemoryKakiColors.Coral else MemoryKakiColors.Teal,
+                disabledContainerColor = Color(0xFFB9CFCB),
+                disabledContentColor = Color.White
             )
-            Button(onClick = { submitText(input) }, enabled = input.isNotBlank() && !conversation.isProcessing, modifier = Modifier.height(56.dp)) {
-                Text("Send")
+        ) {
+            if (state == CompanionState.PROCESSING) {
+                CircularProgressIndicator(Modifier.size(28.dp), color = Color.White, strokeWidth = 3.dp)
+                Spacer(Modifier.width(14.dp))
+            }
+            Text(
+                when {
+                    conversation.hasEnded -> "Start talking again"
+                    listening -> "Done talking"
+                    state == CompanionState.PROCESSING -> "Thinking…"
+                    state == CompanionState.SPEAKING -> "Tap to talk"
+                    state == CompanionState.ERROR -> "Try again"
+                    else -> "Tap to talk"
+                },
+                fontSize = 28.sp, fontWeight = FontWeight.Bold
+            )
+        }
+
+        // Four things we can do together (spec 7.1), or the typing box when asked for.
+        if (showTyping) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedTextField(
+                    value = input,
+                    onValueChange = { input = it },
+                    enabled = !conversation.isProcessing && !conversation.hasEnded,
+                    placeholder = { Text("Type your message", fontSize = 18.sp) },
+                    textStyle = LocalTextStyle.current.copy(fontSize = 20.sp),
+                    modifier = Modifier.weight(1f)
+                )
+                Button(
+                    onClick = { submitText(input) },
+                    enabled = input.isNotBlank() && !conversation.isProcessing,
+                    modifier = Modifier.height(60.dp),
+                    colors = ButtonDefaults.buttonColors(containerColor = MemoryKakiColors.Teal)
+                ) { Text("Send", fontSize = 19.sp) }
+            }
+        } else if (!pendingQuestion && conversation.pendingStory == null) {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    ShortcutTile("Games", Modifier.weight(1f)) { go(Routes.GAMES) }
+                    ShortcutTile("Memories", Modifier.weight(1f)) { go(Routes.MEMORIES) }
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    ShortcutTile("Family", Modifier.weight(1f)) { go(Routes.FAMILY) }
+                    ShortcutTile("Phone help", Modifier.weight(1f)) { go(Routes.PHONE_HELP) }
+                }
             }
         }
-        TextButton(onClick = { stopSession(endConversation = true) }, Modifier.align(Alignment.CenterHorizontally)) {
-            Text("End conversation")
+
+        // Quiet secondary controls.
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+            TextButton(onClick = { showTyping = !showTyping }) {
+                Text(if (showTyping) "Hide typing" else "Type instead", fontSize = 17.sp, color = MemoryKakiColors.Ink)
+            }
+            if (voiceSessionActive || (state != CompanionState.IDLE && state != CompanionState.ERROR)) {
+                TextButton(onClick = { playGentleCue(ToneGenerator.TONE_PROP_NACK); stopSession() }) {
+                    Text("Stop", fontSize = 17.sp, color = MemoryKakiColors.Coral)
+                }
+            }
+            if (!conversation.hasEnded) {
+                TextButton(onClick = { stopSession(endConversation = true) }) {
+                    Text("End chat", fontSize = 17.sp, color = MemoryKakiColors.Ink)
+                }
+            }
         }
     }
+}
+
+@Composable
+private fun ShortcutTile(label: String, modifier: Modifier, onClick: () -> Unit) {
+    OutlinedButton(
+        onClick = onClick,
+        modifier = modifier.height(64.dp),
+        shape = RoundedCornerShape(18.dp),
+        border = BorderStroke(2.dp, Color(0xFFBFD8D2)),
+        colors = ButtonDefaults.outlinedButtonColors(containerColor = Color.White)
+    ) { Text(label, fontSize = 21.sp, fontWeight = FontWeight.SemiBold, color = MemoryKakiColors.Ink) }
 }
 
 private fun personalGreeting(store: Store): String {
@@ -331,9 +435,9 @@ private fun personalGreeting(store: Store): String {
 }
 
 private fun stateGuidance(state: CompanionState): String = when (state) {
-    CompanionState.IDLE -> "Tap the microphone and talk naturally."
-    CompanionState.LISTENING -> "I'm listening. Take your time."
-    CompanionState.PROCESSING -> "I'm thinking about what you said."
-    CompanionState.SPEAKING -> "I'm speaking. You can stop me anytime."
-    CompanionState.ERROR -> "That did not work. You can try again or type below."
+    CompanionState.IDLE -> "Tap the big button and talk to me."
+    CompanionState.LISTENING -> "I'm listening. Take your time, then tap Done."
+    CompanionState.PROCESSING -> "Let me think about that."
+    CompanionState.SPEAKING -> "I'm talking. Tap the button if you want to speak."
+    CompanionState.ERROR -> "That didn't work. Tap Try again."
 }

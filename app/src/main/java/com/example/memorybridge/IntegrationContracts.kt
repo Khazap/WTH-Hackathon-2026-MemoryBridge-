@@ -65,7 +65,10 @@ object ConversationalIntentDispatcher {
             CompanionIntent.SUGGEST_ACTIVITY -> routeForSuggestion(reply.parameters)
             else -> null
         }
-        return DispatchedIntent(route, route != null)
+        // A direct request ("open my games") is the user's consent: navigate after saying so.
+        // The AI's own suggestions, and anything the model flags, still ask first.
+        val direct = reply.intent != CompanionIntent.SUGGEST_ACTIVITY && !reply.requiresConfirmation
+        return DispatchedIntent(route, route != null && !direct)
     }
 
     private fun routeForSuggestion(parameters: Map<String, String>): String = when (
@@ -91,3 +94,59 @@ object SensoryReminiscenceContract {
     const val GESTURE_STIR = "stir"
     const val GESTURE_WATER = "water"
 }
+
+/**
+ * Natural yes/no answers to a pending question ("yes please", "ok lah", "not now", "不要").
+ * Returns null when the reply is neither, so it goes to the AI as a normal message.
+ */
+object ConfirmationWords {
+    private val no = listOf(
+        "no", "nope", "not now", "not yet", "later", "don't", "do not", "dont", "cancel", "never mind",
+        "nevermind", "no thanks", "不要", "不用", "不", "算了"
+    )
+    private val yes = listOf(
+        "yes", "yeah", "yep", "yah", "ya", "ok", "okay", "sure", "alright", "all right", "please",
+        "go ahead", "let's", "lets", "can", "of course", "good idea", "why not", "do it", "open it",
+        "好", "可以", "要", "行", "对"
+    )
+
+    fun classify(raw: String): Boolean? {
+        val text = raw.lowercase().replace(Regex("[^\\p{L}\\p{N}' ]"), " ").replace(Regex("\\s+"), " ").trim()
+        if (text.isEmpty() || text.split(' ').size > 8) return null
+        fun matches(word: String) = if (word.any { it.code > 0x2E80 }) text.contains(word)
+            else Regex("(^| )" + Regex.escape(word) + "( |$)").containsMatchIn(text)
+        if (no.any(::matches)) return false
+        if (yes.any(::matches)) return true
+        return null
+    }
+}
+
+/**
+ * Safety net for model replies that announce an action in words ("Opening your games now")
+ * but forget to attach the intent. Only plain announcements of the fixed, allow-listed
+ * screens are repaired; questions and anything else stay as chat.
+ */
+object AnnouncedAction {
+    private val announcement = Regex(
+        "\\b(opening|i('ll| will) open|let me open|let's open|taking you to|bringing up|here (are|is) your)\\b",
+        RegexOption.IGNORE_CASE
+    )
+    private val targets = listOf(
+        Regex("\\bkopitiam|memory shop\\b", RegexOption.IGNORE_CASE) to CompanionIntent.OPEN_KOPITIAM,
+        Regex("\\bhawker\\b", RegexOption.IGNORE_CASE) to CompanionIntent.OPEN_HAWKER_GAME,
+        Regex("\\bgames?\\b", RegexOption.IGNORE_CASE) to CompanionIntent.OPEN_GAMES,
+        Regex("\\bmemor(y|ies)\\b", RegexOption.IGNORE_CASE) to CompanionIntent.OPEN_MEMORIES,
+        Regex("\\bfamily\\b", RegexOption.IGNORE_CASE) to CompanionIntent.OPEN_FAMILY,
+        Regex("\\breminders?\\b", RegexOption.IGNORE_CASE) to CompanionIntent.VIEW_REMINDERS,
+        Regex("\\bphone help\\b", RegexOption.IGNORE_CASE) to CompanionIntent.OPEN_PHONE_HELP
+    )
+
+    fun repair(reply: StructuredReply): StructuredReply {
+        if (reply.intent != CompanionIntent.CHAT || reply.reply.trimEnd().endsWith("?")) return reply
+        val match = announcement.find(reply.reply) ?: return reply
+        val rest = reply.reply.substring(match.range.first)
+        val intent = targets.firstOrNull { it.first.containsMatchIn(rest) }?.second ?: return reply
+        return reply.copy(intent = intent, requiresConfirmation = false)
+    }
+}
+

@@ -1,6 +1,7 @@
 package com.example.memorybridge
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -98,7 +99,7 @@ class KopitiamBridgeTest {
             StructuredReply("Opening the Kopitiam Memory Shop.", CompanionIntent.OPEN_KOPITIAM)
         )
         assertEquals(Routes.KOPITIAM, dispatched.route)
-        assertTrue(dispatched.requiresConfirmation)
+        assertFalse(dispatched.requiresConfirmation)
     }
 
     @Test

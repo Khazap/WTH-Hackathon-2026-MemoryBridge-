@@ -32,6 +32,15 @@ class ConversationController(
         private set
     var pendingRoute by mutableStateOf<String?>(null)
         private set
+
+    /**
+     * A screen the user directly asked for ("open my games"). The surface navigates once the
+     * spoken reply ("Opening Games for you") finishes. Suggestions still use [pendingRoute].
+     */
+    var autoRoute by mutableStateOf<String?>(null)
+        private set
+
+    fun takeAutoRoute(): String? = autoRoute.also { autoRoute = null }
     var pendingSmartphoneAction by mutableStateOf<SmartphoneAction?>(null)
         private set
     var pendingClarification by mutableStateOf<SmartphoneResolution.Ambiguous?>(null)
@@ -80,6 +89,7 @@ class ConversationController(
 
         lastError = null
         pendingRoute = null
+        autoRoute = null
         val clarification = pendingClarification
         if (clarification != null) {
             pendingClarification = null
@@ -144,8 +154,10 @@ class ConversationController(
                     return@launch
                 }
                 val response = try {
-                    inferenceClient.generate(
-                        InferenceRequest(input, snapshot.language, history, contextWithScreen)
+                    AnnouncedAction.repair(
+                        inferenceClient.generate(
+                            InferenceRequest(input, snapshot.language, history, contextWithScreen)
+                        )
                     )
                 } catch (error: InferenceException) {
                     MemoryKakiAiLog.warn("Online inference failed code=${error.code} retryable=${error.retryable}", error)
@@ -207,6 +219,7 @@ class ConversationController(
         activeJob = null
         messages.clear()
         pendingRoute = null
+        autoRoute = null
         pendingSmartphoneAction = null
         pendingClarification = null
         awaitingStory = false
@@ -294,8 +307,10 @@ class ConversationController(
     /** Handles short spoken/touch confirmations without sending a second model request. */
     fun respondToPendingAction(rawInput: String, scope: CoroutineScope): PendingActionResult {
         val text = rawInput.trim().lowercase()
-        val yes = text in setOf("yes", "yes please", "okay", "ok", "sure", "please do", "好", "可以")
-        val no = text in setOf("no", "no thanks", "cancel", "not now", "不要", "不用")
+        val hasPending = pendingSmartphoneAction != null || pendingRoute != null || pendingStory != null
+        val answer = if (hasPending) ConfirmationWords.classify(text) else null
+        val yes = answer == true
+        val no = answer == false
         if (text in setOf("stop", "end", "stop conversation")) {
             messages += ChatMessage(ChatRole.USER, rawInput.trim())
             endConversation()
@@ -422,7 +437,13 @@ class ConversationController(
                 companionState = CompanionState.IDLE
             }
             CompanionIntent.START_STORYTELLING -> awaitingStory = true
-            else -> ConversationalIntentDispatcher.dispatch(response).route?.let { pendingRoute = it }
+            else -> {
+                val dispatched = ConversationalIntentDispatcher.dispatch(response)
+                val route = dispatched.route
+                if (route != null) {
+                    if (dispatched.requiresConfirmation) pendingRoute = route else autoRoute = route
+                }
+            }
         }
     }
 

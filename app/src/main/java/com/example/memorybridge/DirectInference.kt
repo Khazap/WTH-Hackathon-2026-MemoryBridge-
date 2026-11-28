@@ -69,7 +69,9 @@ class DirectInferenceClient(
         }
 
         return try {
-            parseProviderReply(response.body)
+            parseProviderReply(response.body).also {
+                MemoryKakiAiLog.info("Direct reply intent=${it.intent} confirm=${it.requiresConfirmation} params=${it.parameters.keys}")
+            }
         } catch (e: Exception) {
             MemoryKakiAiLog.error("Direct response parse failure ${e.javaClass.simpleName}", e)
             throw InferenceException("invalid_response", "The online AI returned an invalid response.", false, e)

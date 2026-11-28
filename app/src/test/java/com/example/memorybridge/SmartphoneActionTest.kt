@@ -1,6 +1,7 @@
 package com.example.memorybridge
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -78,6 +79,6 @@ class SmartphoneActionTest {
             StructuredReply("Here are your reminders.", CompanionIntent.VIEW_REMINDERS)
         )
         assertEquals(Routes.REMINDERS, result.route)
-        assertTrue(result.requiresConfirmation)
+        assertFalse(result.requiresConfirmation)
     }
 }

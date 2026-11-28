@@ -29,6 +29,15 @@ internal fun speechLocale(language: String): Locale = when {
     else -> Locale.forLanguageTag("en-SG")
 }
 
+/** Silence tolerances and echo guards tuned for elderly speech (UX issue P0-1). */
+object SpeechTiming {
+    const val COMPLETE_SILENCE_MS = 2_500L
+    const val POSSIBLY_COMPLETE_SILENCE_MS = 2_000L
+    /** Wait after our own speech ends before reopening the mic, so it never hears the tail. */
+    const val RELISTEN_DELAY_MS = 1_200L
+    const val HARDWARE_LISTEN_DELAY_MS = 900L
+}
+
 class VoiceInputController internal constructor(
     private val recognizer: SpeechRecognizer,
     private val language: String,
@@ -89,9 +98,11 @@ class VoiceInputController internal constructor(
             putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, false)
             putExtra(RecognizerIntent.EXTRA_CALLING_PACKAGE, "com.example.memorybridge")
             putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, false)
-            putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_MINIMUM_LENGTH_MILLIS, 1_000L)
-            putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, 1_100L)
-            putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS, 700L)
+            // Older speakers pause mid-sentence; give them time before deciding they are done.
+            // The user can also tap (or press the dock button) to finish early.
+            putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_MINIMUM_LENGTH_MILLIS, 2_000L)
+            putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, SpeechTiming.COMPLETE_SILENCE_MS)
+            putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS, SpeechTiming.POSSIBLY_COMPLETE_SILENCE_MS)
             putExtra(RecognizerIntent.EXTRA_PROMPT, "Speak one message")
         })
         } catch (_: Exception) {
