@@ -1,111 +1,103 @@
-# UI/UX Handoff — MemoryKaki (MemoryBridge)
+# UI/UX Handoff — for the frontend teammate
 
-Audience: **frontend teammate** who owns UI/UX work on a dedicated frontend branch. This
-document is the contract for that work: what exists, where it lives, what conventions to
-follow, what must not change, and what visual work is still outstanding.
+You now own the **user experience of MemoryKaki**: visual design, user flows, feature
+interaction logic, AI assistant presentation, contextual guidance, navigation,
+activity instructions, visual feedback, animations, accessibility — for both the
+elderly-facing and caregiver-facing screens. This is not just a styling pass: you are
+expected to change user-facing logic where usability requires it.
 
-Status date: 2026-11-29
+**Start with `docs/UX_ISSUES_AND_PRIORITIES.md`** — the P0 list is your first sprint.
+Read `docs/AI_DEVELOPMENT_CONTEXT.md` for how the app works. Read
+`docs/NEXT_AGENT_PROMPT.md` for the working prompt for your AI agent. Screenshots of
+the current build are in `docs/screenshots/`.
 
-## 1. Product context (one paragraph)
+Your branch: **`feat/ui-ux-refinement`** (already pushed, contains the full
+integration baseline — everything the team built). Commit there. Never push to
+`main`.
 
-MemoryKaki is a voice-first Android companion for elderly users, built around one shared
-conversation controller (`ConversationController.kt`). The user speaks; the assistant
-replies by voice (TTS) and can navigate to activities, call family, set reminders, and
-launch the Kopitiam camera game. Touch is always available as a fallback, but **voice is
-the primary interaction** — every visual decision should assume the user may be looking
-at the screen while listening, not while reading.
+## What exists, how it's implemented, and what's wrong with it
 
-A hardware dock (ESP32 + physical button + one blue LED, BLE) is integrated: the button
-starts/stops recording through the same conversation path as the touchscreen. Do not
-redesign interaction flows around the dock; it shares the on-screen state machine.
+### 1. Conversation (Talk) — the heart of the app
+- **Files:** `TalkScreen.kt`, `ConversationController.kt`, `VoiceConversation.kt`,
+  `ContextAssistant.kt`, `AssistantContext.kt`
+- **Now:** voice-first screen: otter, greeting, big mic/stop, suggestions, subtitles,
+  text fallback. One shared conversation controller; pet and BLE dock button route
+  into the same controller via `VoiceHost`.
+- **Problems:** assistant interrupts speech (P0-1), unreliable intent execution
+  (P0-2), chatbot-like guidance (P0-3), mic button can be disabled after an error
+  (P1-1), too many controls competing on screen.
+- **Intended experience:** the user speaks naturally, is understood, is told clearly
+  what will happen, and it happens.
 
-## 2. Repository layout for UI work
+### 2. Contextual assistant sheet
+- **Files:** `ContextAssistant.kt`, `AssistantContext.kt`
+- **Now:** bottom sheet over any screen with screen-aware chips, spoken guidance,
+  QuickReplies for self-contained requests; keeps activity progress intact.
+- **Problems:** generic guidance; doesn't step the user through screens (P0-3).
+- **Intended:** one spoken instruction at a time, highlights the action, waits for
+  real interaction, advances on completion, repeatable.
 
-| Area | File(s) |
-|---|---|
-| Navigation / scaffold / dock wiring | `app/src/main/java/com/example/memorybridge/MainActivity.kt` (screen router lives here) |
-| Companion conversation surface | `TalkScreen.kt` |
-| Contextual assistant sheet (help on any screen) | `ContextAssistant.kt` |
-| Context model feeding suggestions | `AssistantContext.kt` |
-| Home / Games / hub screens | `MainActivity.kt` (Home), `GamesScreen.kt` |
-| Kopitiam WebView game | `KopitiamScreen.kt` + `app/src/main/assets/kopitiam/index.html` (V7 HTML — integrate, do not restyle internally) |
-| Reminiscence / memory / tree screens | `TreeScreens.kt` |
-| Caregiver app (profile, family, reminders, activity, hardware) | `CaregiverScreen.kt` |
-| Voice I/O (STT wrapper, TTS) | `VoiceConversation.kt` |
-| Shared integration contracts (VoiceHost, CompanionState, activation) | `IntegrationContracts.kt` |
-| Hardware dock (BLE) | `DockHardware.kt` + `HARDWARE_DOCK_SPEC.md` (confirmed contract — do not change UUIDs/payloads) |
-| Otter companion illustration | `res/drawable-nodpi/memorykaki_otter.png` |
+### 3. Games & activities
+- **Files:** `GamesScreen.kt`, `KopitiamScreen.kt`, `app/src/main/assets/kopitiam/index.html`
+- **Now:** games hub with 11 activities; Kopitiam is the camera/gesture game inside a
+  WebView (original teammate prototype packaging), Hawker Centre and kopi have richer
+  visuals, others are functional prototypes.
+- **Problems:** Kopitiam is confusing to start/perform gestures (P0-4); inconsistent
+  feedback across games (P1-2).
+- **Constraints:** preserve MediaPipe gesture recognition, the `MemoryKakiAndroid`
+  JS bridge + its validation, order/gesture mechanics. The standalone prototype's
+  interface should not be copied further; integrate visually into MemoryKaki.
 
-Unit tests that must stay green live in `app/src/test/java/com/example/memorybridge/`
-(81 tests, including `RecordingBusTest`, `DockBleContractTest`, `AssistantContextTest`).
+### 4. Memories, family, stories
+- **Files:** `TreeScreens.kt`, `Store.kt`
+- **Now:** life-memory tree, family records with photos and dialler, saved stories,
+  caregiver editing.
+- **Problems:** deep navigation, text-heavy, no read-aloud of story nodes (P1-2).
 
-## 3. Current design language (keep consistent)
+### 5. Reminders & smartphone help
+- **Files:** `MainActivity.kt` (Reminders route), `SmartphoneActions.kt`
+- **Now:** caregiver-managed reminders list; curated CALL_PERSON/OPEN_APP with
+  confirmation.
+- **Problems:** list-only presentation; confirmation quality varies (P1-2).
 
-- Warm cream panels, high-contrast **teal** as the single emphasis colour.
-- Large type: primary action labels ~19–22sp; state guidance subordinate but readable.
-- Oversized touch targets: primary mic buttons 72dp (Talk) / 64dp (sheet) height.
-- One stationary otter companion (`memorykaki_otter.png`) — no movement/animation of the
-  character; a subtle state pulse on companion state is allowed, bouncing is not.
-- Short-lived teal invitation bubble above the otter; no persistent overlapping boxes.
-- Developer/internal labels (backend, proxy, source, state names) are **never** shown to
-  the elderly user; they live in caregiver Profile settings or debug-only UI
-  (`BuildConfig.DEBUG`).
-- Elderly vs caregiver surfaces are separate: elderly screens stay minimal and
-  task-focused; all management complexity is behind the caregiver PIN.
+### 6. Caregiver mode
+- **Files:** `CaregiverScreen.kt`
+- **Now:** PIN gate (demo PIN 1234), tabs (Profile/Family/Reminders/Activity),
+  hardware dock enable/disable, AI consent, language.
+- **Problems:** dense forms; save feedback weak (P1-2).
 
-## 4. Interaction contracts you must not break
+### 7. Hardware dock
+- **Files:** `DockHardware.kt`, `HARDWARE_DOCK_SPEC.md`
+- **Now:** BLE dock (ESP32 + physical button + blue LED) starts/stops the assistant;
+  two-press recording flow; LED mirrors real mic activity.
+- **Constraint:** the BLE contract (UUIDs, payload strings) is confirmed with the
+  hardware teammate — do **not** change it. The two-press interaction (press to
+  record, press to submit, greeting on first press) is the agreed UX; refine the
+  on-screen presentation, not the contract.
 
-These are functional, not cosmetic. Restyle freely around them, but do not change the
-flow:
+### 8. Proactive companion (pet)
+- **Files:** `PetService.kt`, `ProactiveCompanion.kt`
+- **Now:** stationary otter overlay with short invitation bubbles, quiet hours; tap
+  routes to Talk.
+- **Problems:** invitation text can overlap content on small screens (P1-1).
 
-1. **VoiceHost registration** — TalkScreen and ContextAssistantSheet each register a
-   `VoiceHost` while composed; the hardware dock button and pet route through the active
-   host. If you restructure these screens, the registration (and `onDispose` cleanup)
-   must survive.
-2. **RecordingBus** — `DockHardware.kt`'s shared mic-activity bus drives the dock LED.
-   Any new mic entry point must still route through `VoiceInputController` so
-   `RECORDING_ON/OFF` reflect genuine microphone state.
-3. **Hardware session flow** — first dock press → spoken greeting → mic auto-opens after
-   TTS; subsequent presses toggle record; auto-relisten (`relistenSignal`) is suppressed
-   while `hardwareSessionActive`. Touchscreen continuous mode is unchanged.
-4. **Confirmation before actions** — dialler/app-opening/activity navigation always
-   require explicit yes/no confirmation (voice or touch). Never remove this.
-5. **Kopitiam HTML** — the V7 game is a teammates' deliverable packaged as-is; visual
-   changes inside the WebView are out of scope for the Android frontend branch.
-6. **BLE contract** — UUIDs/payload strings in `DockBleContract` are confirmed with
-   firmware (`HARDWARE_DOCK_SPEC.md`). Do not touch.
+## What you must not break
 
-## 5. Known visual debt (suggested frontend backlog)
+1. The single-assistant architecture (one `ConversationController`,
+   `VoiceHost` registry — no second assistant, ever).
+2. Explicit confirmation before dialler/app-opening/story-save.
+3. `SmartphoneActions` curated catalog + validation.
+4. `DockBleContract` UUIDs/payloads; `RecordingBus` semantics (LED mirrors real mic).
+5. Local-only data (SQLite), camera privacy (video never leaves the WebView),
+   `.env` gitignored, no credentials in the repo (it's public).
+6. Test suites: 81 JVM tests + 5 backend tests must stay green.
 
-- The richer activity visuals currently cover P0 Hawker Centre and kopi; remaining games
-  are functional prototypes awaiting a visual pass.
-- Gentle completion sound is a system tone only; audio mix/volume needs a physical-device
-  review (not purely visual, but adjacent).
-- Sheet/dismiss animations and transitions are default Material motion; no custom
-  choreography exists yet.
-- Empty states for Memories/Family lists are functional text only.
-- Dark theme is not supported (by design for this audience); keep it that way unless the
-  team decides otherwise.
+## Verification gate (run before every commit)
 
-## 6. Outstanding manual verification (physical device required)
-
-These cannot be verified on the emulator and were called out in
-`DEVELOPMENT_PROGRESS.md`:
-
-- Kopitiam camera round-trip incl. two-hand MediaPipe tracking performance.
-- Subjective TTS loudness/clarity/voice selection; real microphone transcription
-  accuracy; spoken multi-turn timing.
-- Real photo picker selection and persistence across restart.
-- Dock: pairing, reconnection, LED behaviour, two-press flow with real ESP32 firmware.
-
-## 7. Verification gate (run before handing back)
-
-PowerShell, from repo root:
-
-```
+```powershell
 .\gradlew.bat assembleDebug testDebugUnitTest lintDebug
 ```
 
-All three must pass (currently: 81/81 unit tests, lint clean). Emulator smoke target:
-`Medium_Phone_API_37.0` AVD; install `app\build\outputs\apk\debug\app-debug.apk` and
-force-stop before reinstall.
+Emulator smoke target: `Medium_Phone_API_37.0` (lock-screen PIN is 1234). Install
+`app\build\outputs\apk\debug\app-debug.apk`, force-stop before reinstall. Voice
+changes need a physical-device test before any demo claim.

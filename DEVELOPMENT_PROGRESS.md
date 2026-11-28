@@ -263,3 +263,20 @@ Corrected the dock BLE implementation to the hardware teammate's confirmed firmw
 
 Still unverified: no physical ESP32/dock on the app side; pairing, GATT command delivery, LED
 behaviour, and the two-press flow require a real device + firmware.
+
+## Final handoff (2026-11-29)
+
+Session closed. Complete handoff documentation delivered for the frontend/UX teammate
+(branch feat/ui-ux-refinement, full integration baseline):
+
+- docs/AI_DEVELOPMENT_CONTEXT.md - product/architecture context for AI coding agents
+- docs/UI_UX_HANDOFF.md - ownership scope, per-feature current state and constraints
+- docs/UX_ISSUES_AND_PRIORITIES.md - prioritised problems from user testing (P0/P1/P2),
+  each grounded in source files with suspects, direction and acceptance criteria
+- docs/NEXT_AGENT_PROMPT.md - ready-to-use prompt for the teammate's AI agent
+- docs/screenshots/ - 14 real emulator captures of the current build + README
+- HARDWARE_DOCK_SPEC.md - confirmed ESP32 BLE contract (UUIDs, string payloads,
+  two-press flow, >=20 s pending window)
+
+Verification at handoff: assembleDebug, testDebugUnitTest 81/81, lintDebug clean,
+backend 5/5. No physical ESP32 hardware verified; no real STT/TTS on emulator.
