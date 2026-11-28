@@ -4,6 +4,7 @@ enum class CompanionIntent {
     CHAT,
     OPEN_GAMES,
     OPEN_HAWKER_GAME,
+    OPEN_KOPITIAM,
     OPEN_REMINISCENCE,
     OPEN_FAMILY,
     OPEN_MEMORIES,

@@ -30,6 +30,7 @@ fun GamesScreen(onBack: () -> Unit, store: Store, initialGame: String? = null) {
     val current = game
     val titles = linkedMapOf(
         "hawker" to "🍜  Hawker Centre",
+        "kopitiam" to "☕  Kopitiam Shop",
         "shop" to "🛒  Neighbourhood Shop",
         "kitchen" to "🍳  Home Kitchen",
         "garden" to "🌻  Garden",
@@ -60,6 +61,9 @@ fun GamesScreen(onBack: () -> Unit, store: Store, initialGame: String? = null) {
                 }
             }
         }
+    } else if (current == "kopitiam") {
+        // Phase 8: the teammate's WebView coffee-shop game fills the screen.
+        KopitiamScreen(store, onBack)
     } else {
         ScreenScaffold(
             titles[current]?.substringAfter("  ")?.trim() ?: "Game",
@@ -75,7 +79,7 @@ fun GamesScreen(onBack: () -> Unit, store: Store, initialGame: String? = null) {
                 "attention" -> AttentionGame()
                 "math" -> ArithmeticGame()
                 "words" -> WordRecallGame()
-                else -> ReminiscenceGame(store)
+                else -> ReminiscenceGame(store, onOpenKopitiam = { game = "kopitiam"; store.bump("game_kopitiam") })
             }
         }
     }

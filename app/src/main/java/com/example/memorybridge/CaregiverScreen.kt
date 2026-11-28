@@ -203,6 +203,19 @@ private fun ProfileTab(store: Store) {
         modifier = Modifier.fillMaxWidth().height(64.dp)
     ) { Text("Save profile", fontSize = 22.sp) }
     if (saved) Text("Saved. ✔", fontSize = 20.sp)
+    if (BuildConfig.DEBUG) {
+        Text(
+            "Physical dock button is not yet integrated (no firmware protocol available). " +
+                "This debug-only control activates the same companion path the dock button will use.",
+            fontSize = 14.sp
+        )
+        OutlinedButton(
+            onClick = {
+                CompanionActivation.open(context, ActivationSource.FUTURE_HARDWARE, startListening = false)
+            },
+            modifier = Modifier.fillMaxWidth()
+        ) { Text("Simulate dock button (debug)", fontSize = 16.sp) }
+    }
 }
 
 @Composable

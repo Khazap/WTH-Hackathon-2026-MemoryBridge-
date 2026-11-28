@@ -52,6 +52,7 @@ object Routes {
     const val HAWKER = "hawker"
     const val REMINISCENCE = "reminiscence"
     const val REMINDERS = "reminders"
+    const val KOPITIAM = "kopitiam"
 }
 
 private data class ActivationRequest(
@@ -140,6 +141,7 @@ private fun MemoryBridgeApp(activation: ActivationRequest = ActivationRequest())
                 screen == Routes.FAMILY -> FamilyScreen(store, back, go)
                 screen == Routes.PHONE_HELP -> PhoneHelpScreen(store, back)
                 screen == Routes.REMINDERS -> RemindersScreen(store, back)
+                screen == Routes.KOPITIAM -> KopitiamScreen(store, back)
                 screen == Routes.CAREGIVER -> CaregiverScreen(store, back)
                 else -> HomeScreen(store, openManual)
             }

@@ -27,6 +27,7 @@ fun ActivityTab(store: Store) {
             listOf(
                 "talk" to "Messages sent in Talk to Me",
                 "game_hawker" to "Hawker Centre opened",
+                "kopitiam" to "Kopitiam Memory Shop completed orders",
                 "game_match" to "Match the Pairs opened",
                 "game_sequence" to "Remember the Order opened",
                 "game_attention" to "Spot the Difference opened",
@@ -38,6 +39,23 @@ fun ActivityTab(store: Store) {
                 "game_move" to "Movement Memories opened",
                 "memory" to "Memories viewed"
             ).forEach { (k, label) -> Text("$label: ${store.counter(k)}", fontSize = 18.sp) }
+        }
+    }
+    Text("Recently completed activities", fontSize = 22.sp, fontWeight = FontWeight.Bold)
+    val events = store.activityEvents().take(20)
+    if (events.isEmpty()) {
+        Text("No completed-activity records yet.", fontSize = 18.sp)
+    }
+    events.forEach { e ->
+        Card(Modifier.fillMaxWidth()) {
+            Column(Modifier.padding(16.dp)) {
+                Text(
+                    "${e.activity} — ${e.status}" + (e.score?.let { " ($it/4)" } ?: ""),
+                    fontSize = 18.sp, fontWeight = FontWeight.Bold
+                )
+                Text(java.text.DateFormat.getDateTimeInstance().format(java.util.Date(e.completedAt)), fontSize = 14.sp)
+                e.details?.let { Text(it, fontSize = 15.sp) }
+            }
         }
     }
     Text("Stories shared (send appreciation)", fontSize = 22.sp, fontWeight = FontWeight.Bold)

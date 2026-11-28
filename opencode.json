@@ -1,0 +1,19 @@
+{
+  "$schema": "https://opencode.ai/config.json",
+  "model": "tuas/glm-5.3",
+  "providers": {
+    "tuas": {
+      "name": "TUAS AI",
+      "env": ["TUAS_AI_API_KEY"],
+      "package": "@opencode/ai/providers/openai-compatible",
+      "settings": {
+        "baseURL": "https://cloud.tuas.ai/v1"
+      },
+      "models": {
+        "glm-5.3": {
+          "name": "GLM-5.3"
+        }
+      }
+    }
+  }
+}

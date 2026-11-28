@@ -1,6 +1,6 @@
 # MemoryKaki / MemoryBridge+ Development Progress
 
-Last verified: 2026-11-28 (Asia/Singapore)
+Last verified: 2026-11-29 (Asia/Singapore)
 
 ## P0 AI experience correction
 
@@ -35,6 +35,41 @@ Last verified: 2026-11-28 (Asia/Singapore)
 - Added a warm companion introduction panel to Home while preserving existing manual navigation as a fallback.
 - Refined the Hawker Centre opening with a recognisable named hawker-stall scene card and familiar-food context, while retaining the existing order, hint, replay, and supportive feedback mechanics.
 - Refined touch reminiscence with contextual kopitiam/kitchen/garden panels. Kopi now shows a pot/cup visual fill treatment; all touch/skip behavior and Raphael's independent gesture contract remain unchanged. A quiet completion cue is intentionally separate from spoken TTS.
+
+## Phase 7 — contextual smartphone assistance (committed)
+
+- Store schema v3 (non-destructive migration): `person.phone`, caregiver-managed `reminder` table (routines, reminders, appointments), and `activity_event` table for completion history.
+- Curated, validated smartphone action system (`SmartphoneActions.kt`): `CALL_PERSON` and `OPEN_APP` only. Phone numbers and names always come from saved records; the assistant never invents contacts or numbers.
+- `CALL_PERSON` opens the Android dialler with the saved number pre-filled; the elderly user always presses the call button themselves. Confirmation (touch or voice) is required before the dialler opens.
+- `OPEN_APP` launches only catalogued well-known apps (WhatsApp, YouTube, camera, photos, clock, calculator, calendar, browser), with a final availability check against the installed package manager at execution time. Nothing uncatalogued can ever be launched.
+- Ambiguous family requests ("call my daughter" with multiple daughters) ask a spoken clarification question and resolve on the next reply; the answer is matched only against the saved options.
+- Missing data (no saved people, no saved phone number) produce a spoken explanation directing the user to caregiver mode, never a guess.
+- Caregiver app: phone numbers in Family, full routine/reminder/appointment editing in a new Reminders tab; elderly My Reminders screen; Home/Talk shortcuts. Family tree person screens open the dialler directly when a number is saved.
+- Backend prompt now allows the new intents; offline companion fallback covers them; `VIEW_REMINDERS` routes to the elderly Reminders screen.
+
+### Phase 7 verification
+
+- 37 JVM unit tests pass (`SmartphoneActionTest`, `CompanionCoreIntentTest`, dispatcher tests), including intent-resolution, ambiguity, missing-number and catalogue tests.
+- 5 backend tests pass; `node --check` clean.
+- `assembleDebug`, `lintDebug`: clean.
+
+## Phase 8 — Kopitiam Memory Shop (V7) integration (committed)
+
+- The teammate's `references/MemoryBridge_Kopitiam_V7.html` is packaged unmodified-mechanically as `app/src/main/assets/kopitiam/index.html`. All original mechanics, two-hand MediaPipe tracking, GPU→CPU delegate fallback, touch fallback, order/gesture logic, `?test=1` interface and camera lifecycle are unchanged. Only asset URLs (local-first), the completion notification, and a native TTS fallback are wired to the app.
+- MediaPipe `vision_bundle.mjs`, both wasm variants and `hand_landmarker.task` (~25 MB) are bundled locally in assets; the page tries local assets first over the local origin and only falls back to the CDN paths from the original file when not running inside the app. Camera permission is requested in-context before activation; the game remains fully playable by touch if the camera is denied. Camera video never leaves the WebView; it is never recorded or transmitted.
+- The WebView is loaded from a secure local origin (`https://appassets.androidplatform.net`) through a custom asset interceptor: `allowFileAccess` and `allowContentAccess` are disabled; `onPermissionRequest` grants camera/microphone only to the bundled local-origin page.
+- Game completions cross a narrow JS bridge (`MemoryKakiAndroid.onGameComplete`) and are strictly validated (activity, status, score 0–4, bounded field lengths, payload size cap) before being recorded as an `activity_event` with id, status, timestamp and actual score. Duplicate completion events are dropped. This is gameplay record-keeping only — never a medical assessment.
+- Caregiver Activity tab now shows recent completed Kopitiam orders alongside existing counters.
+- Conversational launch: `OPEN_KOPITIAM` intent (backend-prompted and offline fallback), routing to the Kopitiam screen via all standard confirmation paths, plus Games grid and Reminiscence picker entries.
+- Hardware (§8.10): no dock firmware/protocol exists yet, so nothing is fabricated. A debug-only adult-mode control simulates the future dock button by invoking the same companion-activation path the real button will use.
+
+### Phase 8 verification
+
+- 51 JVM unit tests pass, including 13 new `KopitiamBridgeTest` cases (payload validation, malformed/oversize rejection, routing, offline launch).
+- 5 backend tests pass; `node --check` clean.
+- `assembleDebug`, `lintDebug`: clean. APK size 25.5 MB (locally bundled MediaPipe model + wasm).
+- Emulator/physical camera round-trip remains to be verified on a real device (see `docs/UI_UX_HANDOFF.md`), including two-hand tracking performance.
+
 
 ### Refinement verification
 

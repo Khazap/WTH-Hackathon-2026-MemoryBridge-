@@ -48,12 +48,16 @@ private val ACTIVITIES = listOf(
  * button is always there. Nothing is scored; there is no wrong response.
  */
 @Composable
-fun ReminiscenceGame(store: Store) {
+fun ReminiscenceGame(store: Store, onOpenKopitiam: () -> Unit = {}) {
     val speak = rememberSpeaker(store.getProfile("language") ?: "English")
     var picked by remember { mutableStateOf<Activity?>(null) }
     val a = picked
     if (a == null) {
         BigText("Pick something familiar. Move your finger like the real thing. There is no right or wrong.")
+        BigButton("☕ Kopitiam Memory Shop") {
+            onOpenKopitiam()
+            store.bump("c2_kopitiam_entry")
+        }
         ACTIVITIES.forEach { act -> BigButton(act.title) { picked = act; store.bump("c2_" + act.id) } }
         return
     }

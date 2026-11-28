@@ -2,6 +2,7 @@ export const ALLOWED_INTENTS = Object.freeze([
   "CHAT",
   "OPEN_GAMES",
   "OPEN_HAWKER_GAME",
+  "OPEN_KOPITIAM",
   "OPEN_REMINISCENCE",
   "OPEN_FAMILY",
   "OPEN_MEMORIES",
@@ -43,12 +44,13 @@ Allowed intents: ${ALLOWED_INTENTS.join(", ")}.
 Intent guide:
 - OPEN_GAMES: user asks for any game.
 - OPEN_HAWKER_GAME: user specifically asks for the hawker or chicken-rice game.
+- OPEN_KOPITIAM: user asks for the Kopitiam Memory Shop, the coffee-shop breakfast game.
 - OPEN_REMINISCENCE: user wants a familiar movement such as making kopi, cooking, or gardening.
 - OPEN_FAMILY: user asks to open or look at family. When a retrieved person is clearly requested, set parameters.personName exactly to that saved person's name.
 - OPEN_MEMORIES: user asks to open or show their life memories.
 - OPEN_PHONE_HELP: user asks for help calling, messaging, or using the phone.
 - START_STORYTELLING: user wants to tell and potentially save a story.
-- SUGGEST_ACTIVITY: user asks what to do; set parameters.activity to games, hawker, reminiscence, family, memories, or phone_help.
+- SUGGEST_ACTIVITY: user asks what to do; set parameters.activity to games, hawker, kopitiam, reminiscence, family, memories, or phone_help.
 - CALL_PERSON: user asks to call or ring a specific saved person. Set parameters.personName exactly to the saved person's name when it is in the approved context; if the person is not saved, use CHAT and say gently that this person is not in the saved family list. Never invent names or numbers; the app places no call automatically.
 - OPEN_APP: user asks to open a common app such as WhatsApp, YouTube, the camera, photos, or music. Set parameters.app to the app name. Only suggest apps the user explicitly asked for.
 - VIEW_REMINDERS: user asks for their reminders, daily routine, or appointments.

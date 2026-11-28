@@ -71,6 +71,15 @@ object Companion {
                 source = ReplySource.OFFLINE_FALLBACK
             )
         }
+        // Phase 8: the teammate's Kopitiam Memory Shop (camera hand-tracking coffee game).
+        if (hasAny(text, "kopitiam game", "kopitiam memory shop", "memory shop", "coffee shop game", "make breakfast game")) {
+            return StructuredReply(
+                "Would you like to open the Kopitiam Memory Shop? You can make kopi and toast with your hands, or by touch.",
+                CompanionIntent.OPEN_KOPITIAM,
+                requiresConfirmation = true,
+                source = ReplySource.OFFLINE_FALLBACK
+            )
+        }
         if (hasAny(text, "reminders", "my reminders", "appointments", "my routine", "daily routine", "today's plan", "todays plan", "what's on today", "whats on today", "what is on today")) {
             return StructuredReply(
                 "Let me show your reminders and appointments.",

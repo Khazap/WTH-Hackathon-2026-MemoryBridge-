@@ -40,6 +40,7 @@ object ConversationalIntentDispatcher {
         val route = when (reply.intent) {
             CompanionIntent.OPEN_GAMES -> Routes.GAMES
             CompanionIntent.OPEN_HAWKER_GAME -> Routes.HAWKER
+            CompanionIntent.OPEN_KOPITIAM -> Routes.KOPITIAM
             CompanionIntent.OPEN_REMINISCENCE -> SensoryReminiscenceContract.route
             CompanionIntent.OPEN_FAMILY -> {
                 val name = reply.parameters["personName"]?.trim()?.takeIf { it.isNotBlank() && it.length <= 80 }
@@ -58,6 +59,7 @@ object ConversationalIntentDispatcher {
         parameters["activity"]?.trim()?.lowercase()
     ) {
         "hawker", "hawker_game" -> Routes.HAWKER
+        "kopitiam", "kopitiam game", "memory shop" -> Routes.KOPITIAM
         "reminiscence", "kopi", "movement" -> Routes.REMINISCENCE
         "family" -> Routes.FAMILY
         "memories", "memory" -> Routes.MEMORIES
