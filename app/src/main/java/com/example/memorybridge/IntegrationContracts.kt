@@ -29,6 +29,18 @@ object CompanionActivation {
     }
 }
 
+/**
+ * The voice controls the currently on-screen assistant surface (TalkScreen or the contextual
+ * assistant sheet) publishes to the rest of the app. External triggers — the hardware dock
+ * button — route through this single registry, so they always reach the one shared
+ * ConversationController and can never create a second assistant.
+ */
+class VoiceHost(
+    val startListening: () -> Unit,
+    val stopListeningAndSubmit: () -> Unit,
+    val stopSession: () -> Unit
+)
+
 data class DispatchedIntent(
     val route: String?,
     val requiresConfirmation: Boolean
@@ -49,6 +61,7 @@ object ConversationalIntentDispatcher {
             CompanionIntent.OPEN_MEMORIES -> Routes.MEMORIES
             CompanionIntent.OPEN_PHONE_HELP -> Routes.PHONE_HELP
             CompanionIntent.VIEW_REMINDERS -> Routes.REMINDERS
+            CompanionIntent.RETURN_TO_CONVERSATION -> Routes.TALK
             CompanionIntent.SUGGEST_ACTIVITY -> routeForSuggestion(reply.parameters)
             else -> null
         }

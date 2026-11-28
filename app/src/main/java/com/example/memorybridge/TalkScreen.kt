@@ -26,6 +26,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -51,7 +52,8 @@ fun TalkScreen(
     appScope: CoroutineScope,
     onBack: () -> Unit,
     go: (String) -> Unit,
-    autoListenToken: Int = 0
+    autoListenToken: Int = 0,
+    registerVoiceHost: (VoiceHost?) -> Unit = {}
 ) {
     val context = LocalContext.current
     val language = store.getProfile("language") ?: "English"
@@ -61,6 +63,8 @@ fun TalkScreen(
     var voiceSessionActive by rememberSaveable { mutableStateOf(false) }
     var startAfterPermission by remember { mutableStateOf(false) }
     var relistenSignal by remember { mutableIntStateOf(0) }
+    // Hardware dock greeting flow: set when the greeting speech finishes, consumed delayed below.
+    var hwListenSignal by remember { mutableIntStateOf(0) }
     var showAlternatives by rememberSaveable { mutableStateOf(false) }
 
     val output = rememberSpeechOutput(
@@ -68,7 +72,12 @@ fun TalkScreen(
         onStart = { conversation.beginSpeaking() },
         onDone = {
             conversation.finishSpeaking()
-            if (voiceSessionActive && !conversation.hasEnded) relistenSignal++
+            // Hardware start flow: the greeting just finished — open the microphone now so
+            // the user never has to press the button again after the initial greeting.
+            if (conversation.consumeListenAfterSpeech() && !conversation.hasEnded) hwListenSignal++
+            // Touch flow only: continuous mode relistens. Hardware sessions stay idle
+            // until the next explicit button press.
+            else if (!conversation.hardwareSessionActive && voiceSessionActive && !conversation.hasEnded) relistenSignal++
         },
         onError = {
             voiceSessionActive = false
@@ -160,9 +169,30 @@ fun TalkScreen(
             startListening()
         }
     }
+    // Hardware dock button: routes into this surface (start/stop/stop-and-submit) while
+    // composed. stopListeningAndSubmit finalizes the recognizer so the captured speech is
+    // submitted through the normal conversation path.
+    DisposableEffect(Unit) {
+        registerVoiceHost(
+            VoiceHost(
+                startListening = { startListening() },
+                stopListeningAndSubmit = { if (conversation.companionState == CompanionState.LISTENING) voiceInput?.stop() },
+                stopSession = { stopSession() }
+            )
+        )
+        onDispose { registerVoiceHost(null) }
+    }
     LaunchedEffect(relistenSignal) {
         if (relistenSignal > 0 && voiceSessionActive && !conversation.hasEnded) {
             delay(700) // ensures the recognizer never captures the final TTS audio
+            if (conversation.companionState == CompanionState.IDLE) startListening()
+        }
+    }
+    // Hardware dock greeting: the opening line finished speaking, so the microphone opens
+    // now (the greeting itself asked the user to talk when it ends).
+    LaunchedEffect(hwListenSignal) {
+        if (hwListenSignal > 0 && !conversation.hasEnded) {
+            delay(400)
             if (conversation.companionState == CompanionState.IDLE) startListening()
         }
     }
@@ -188,7 +218,7 @@ fun TalkScreen(
 
         GentlePanel {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-                CompanionAvatar(conversation.companionState, Modifier.size(126.dp))
+                AssistantOrb(conversation.companionState, Modifier.size(126.dp))
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(5.dp)) {
                     Text(personalGreeting(store), fontSize = 25.sp, fontWeight = FontWeight.Bold, color = MemoryKakiColors.Ink)
                     Text(stateGuidance(conversation.companionState), fontSize = 18.sp, lineHeight = 24.sp)
@@ -201,6 +231,7 @@ fun TalkScreen(
             Button(
                 onClick = {
                     playGentleCue()
+                    conversation.consumeListenAfterSpeech() // a manual press supersedes the greeting flow
                     voiceSessionActive = true
                     startListening()
                 },
@@ -212,6 +243,17 @@ fun TalkScreen(
                 enabled = voiceSessionActive || conversation.companionState != CompanionState.IDLE,
                 modifier = Modifier.weight(.55f).height(72.dp)
             ) { Text("■ Stop", fontSize = 21.sp) }
+        }
+
+        // Phase 9: contextual suggested actions; submitting one uses the normal conversation path.
+        if (conversation.pendingRoute == null && conversation.pendingSmartphoneAction == null) {
+            ScreenCatalog.suggestions(AssistantContextHolder.current.route).take(2).forEach { suggestion ->
+                OutlinedButton(
+                    onClick = { submitText(suggestion.message) },
+                    modifier = Modifier.fillMaxWidth().height(48.dp),
+                    enabled = conversation.companionState == CompanionState.IDLE && !conversation.hasEnded
+                ) { Text(suggestion.label, fontSize = 16.sp) }
+            }
         }
 
         if (showAlternatives) {

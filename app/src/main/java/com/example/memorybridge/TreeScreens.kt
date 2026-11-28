@@ -169,7 +169,8 @@ fun FamilyScreen(store: Store, onBack: () -> Unit, go: (String) -> Unit, initial
             Text("│", fontSize = 24.sp, modifier = Modifier.fillMaxWidth(), textAlign = TextAlign.Center)
         }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Node("🧓", store.getProfile("name") ?: "Me", "Me", Modifier.weight(1f)) {}
+            // Tapping "Me" shows the user's own life story rather than doing nothing.
+            Node("🧓", store.getProfile("name") ?: "Me", "Me", Modifier.weight(1f)) { go(Routes.MEMORIES) }
             meRow.forEach { Node(avatar(it.relation), it.name, it.relation, Modifier.weight(1f)) { selected = it } }
         }
         rows.filterKeys { it >= 2 }.forEach { (_, list) ->

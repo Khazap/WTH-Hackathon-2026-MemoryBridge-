@@ -9,6 +9,7 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.Row
@@ -22,10 +23,12 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -124,12 +127,79 @@ private fun MemoryBridgeApp(activation: ActivationRequest = ActivationRequest())
         screen = it
     }
 
+    // Phase 9: the assistant always knows where the user is (single shared state, one writer per navigation).
+    var showAssistant by rememberSaveable { mutableStateOf(false) }
+    var sheetAutoListen by remember { mutableStateOf(false) }
+
+    // Hardware dock (confirmed BLE contract — see HARDWARE_DOCK_SPEC.md). One connection
+    // for the whole app. The physical button starts a hardware conversation session in the
+    // SAME ConversationController (no second assistant), and the dock's blue LED mirrors
+    // the shared RecordingBus — the genuine microphone state — for hardware and
+    // touchscreen alike.
+    val dock = remember { DockConnection(context.applicationContext) }
+    var activeVoiceHost by remember { mutableStateOf<VoiceHost?>(null) }
+    LaunchedEffect(Unit) { if (store.getProfile("dock_enabled") == "true") dock.enable() }
+    DisposableEffect(dock) {
+        RecordingBus.onStateChanged = { recording ->
+            if (recording) dock.sendRecordingOn() else dock.sendRecordingOff()
+        }
+        // A pending recording request cannot be fulfilled — resolve it with ERROR.
+        RecordingBus.onFailure = { dock.reportError() }
+        onDispose {
+            RecordingBus.onStateChanged = null
+            RecordingBus.onFailure = null
+            dock.disable()
+            activeVoiceHost = null
+        }
+    }
+    dock.onStartRecordingRequest = {
+        when (conversation.companionState) {
+            // Second press while listening: finalise the recognizer and submit the captured
+            // speech through the existing conversation path (context is kept between turns).
+            CompanionState.LISTENING -> activeVoiceHost?.stopListeningAndSubmit()
+            // Press while speaking: interrupt the TTS and open the microphone immediately.
+            CompanionState.SPEAKING -> activeVoiceHost?.startListening()
+            // A reply is being processed: the recording request cannot be fulfilled now —
+            // resolve the firmware's pending request with ERROR instead of ignoring it.
+            CompanionState.PROCESSING -> dock.reportError()
+            // Idle or recoverable error: first press opens the hardware session (short
+            // personalised greeting, then the microphone opens by itself); subsequent
+            // presses go straight to the microphone. In an activity, help arrives through
+            // the contextual sheet without navigating away or resetting progress.
+            CompanionState.IDLE, CompanionState.ERROR -> {
+                if (!conversation.hardwareSessionActive) conversation.beginHardwareSession()
+                if (activeVoiceHost != null) activeVoiceHost?.startListening()
+                else if (screen != Routes.TALK) { showAssistant = true; sheetAutoListen = true }
+            }
+        }
+    }
+    // Firmware-initiated stop (STOP_RECORDING_REQUEST from the ESP32): stop recording now.
+    // Not recording → send the true state (RECORDING_OFF) so the firmware's pending request
+    // is resolved rather than left hanging.
+    dock.onStopRecordingRequest = {
+        if (conversation.companionState == CompanionState.LISTENING) {
+            activeVoiceHost?.stopListeningAndSubmit()
+        } else {
+            dock.sendRecordingOff()
+        }
+    }
+
+    LaunchedEffect(screen) {
+        AssistantContextHolder.current = when {
+            screen.startsWith("${Routes.FAMILY}:") -> AppScreenContext(screen, activity = "family profile")
+            else -> AppScreenContext(screen)
+        }
+        if (screen != Routes.CAREGIVER) showAssistant = false
+    }
+
     Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
-        Column(Modifier.fillMaxSize().systemBarsPadding()) {
+        Box(Modifier.fillMaxSize()) {
+            Column(Modifier.fillMaxSize().systemBarsPadding()) {
             when {
                 screen == Routes.TALK -> TalkScreen(
                     store, conversation, appScope, back, goFromConversation,
-                    autoListenToken = if (activation.startListening) activation.sequence else 0
+                    autoListenToken = if (activation.startListening) activation.sequence else 0,
+                    registerVoiceHost = { activeVoiceHost = it }
                 )
                 screen == Routes.GAMES -> GamesScreen(back, store)
                 screen == Routes.HAWKER -> GamesScreen(back, store, initialGame = "hawker")
@@ -142,10 +212,43 @@ private fun MemoryBridgeApp(activation: ActivationRequest = ActivationRequest())
                 screen == Routes.PHONE_HELP -> PhoneHelpScreen(store, back)
                 screen == Routes.REMINDERS -> RemindersScreen(store, back)
                 screen == Routes.KOPITIAM -> KopitiamScreen(store, back)
-                screen == Routes.CAREGIVER -> CaregiverScreen(store, back)
+                screen == Routes.CAREGIVER -> CaregiverScreen(store, back, dock)
                 else -> HomeScreen(store, openManual)
             }
+            }
+
+            // Contextual help entry point. Hidden on the main assistant screen, in Caregiver
+            // mode and on full-screen game activities, where it would cover game controls;
+            // there, the hardware dock button (or Back) is the assistance path.
+            if (screen !in setOf(
+                    Routes.TALK, Routes.CAREGIVER, Routes.GAMES,
+                    Routes.HAWKER, Routes.REMINISCENCE, Routes.KOPITIAM
+                )
+            ) {
+                OutlinedButton(
+                    onClick = { showAssistant = true },
+                    modifier = Modifier
+                        .align(Alignment.BottomEnd)
+                        .padding(end = 18.dp, bottom = 24.dp)
+                ) { Text("🎧  Help", fontSize = 20.sp) }
+            }
         }
+    }
+
+    // Phase 9: the shared assistance sheet, reusing the one ConversationController.
+    if (showAssistant) {
+        ContextAssistantSheet(
+            store = store,
+            conversation = conversation,
+            appScope = appScope,
+            go = goFromConversation,
+            onDismiss = {
+                showAssistant = false
+                sheetAutoListen = false
+            },
+            autoListen = sheetAutoListen,
+            registerVoiceHost = { activeVoiceHost = it }
+        )
     }
 }
 

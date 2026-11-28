@@ -39,7 +39,10 @@ class VoiceInputController internal constructor(
     private var active = false
     init {
         recognizer.setRecognitionListener(object : RecognitionListener {
-            override fun onReadyForSpeech(params: Bundle?) = Unit
+            override fun onReadyForSpeech(params: Bundle?) {
+                // The microphone is genuinely open now, not before: RECORDING_ON fires here.
+                RecordingBus.started()
+            }
             override fun onBeginningOfSpeech() = Unit
             override fun onRmsChanged(rmsdB: Float) = Unit
             override fun onBufferReceived(buffer: ByteArray?) = Unit
@@ -48,6 +51,7 @@ class VoiceInputController internal constructor(
             override fun onPartialResults(partialResults: Bundle?) = Unit
             override fun onResults(results: Bundle?) {
                 active = false
+                RecordingBus.stopped() // ASR terminated: RECORDING_OFF
                 val text = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
                     ?.firstOrNull()?.trim().orEmpty()
                 finished()
@@ -57,6 +61,7 @@ class VoiceInputController internal constructor(
 
             override fun onError(code: Int) {
                 active = false
+                RecordingBus.stopped() // recognizer terminated with an error: RECORDING_OFF
                 finished()
                 val message = when (code) {
                     SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS -> "Microphone permission is needed for voice input."
@@ -91,12 +96,22 @@ class VoiceInputController internal constructor(
         })
         } catch (_: Exception) {
             active = false
+            RecordingBus.failed() // a pending recording request could not be fulfilled
             error("Speech recognition could not start. Please try again or type instead.")
         }
     }
 
-    fun stop() { recognizer.stopListening() }
-    fun cancel() { active = false; recognizer.cancel() }
+    fun stop() {
+        // Recording stopped by the user (hardware second press or touchscreen): RECORDING_OFF
+        // fires immediately; a late onResults/onError later is a harmless duplicate.
+        RecordingBus.stopped()
+        recognizer.stopListening()
+    }
+    fun cancel() {
+        RecordingBus.stopped()
+        active = false
+        recognizer.cancel()
+    }
     fun destroy() = recognizer.destroy()
 }
 

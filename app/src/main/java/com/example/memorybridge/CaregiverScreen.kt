@@ -4,6 +4,7 @@ import android.Manifest
 import android.content.pm.PackageManager
 import android.os.Build
 import android.content.Intent
+import android.net.Uri
 import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
@@ -29,6 +30,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
@@ -42,7 +44,7 @@ import androidx.core.content.ContextCompat
  * The PIN is a simple gate for the demo (default 1234). It is NOT strong security.
  */
 @Composable
-fun CaregiverScreen(store: Store, onBack: () -> Unit) {
+fun CaregiverScreen(store: Store, onBack: () -> Unit, dock: DockConnection? = null) {
     var unlocked by remember { mutableStateOf(false) }
     var pinInput by remember { mutableStateOf("") }
     var pinError by remember { mutableStateOf(false) }
@@ -94,7 +96,7 @@ fun CaregiverScreen(store: Store, onBack: () -> Unit) {
             }
         }
         when (tab) {
-            "Profile" -> ProfileTab(store)
+            "Profile" -> ProfileTab(store, dock)
             "Memories" -> MemoriesTab(store, tick) { tick++ }
             "Reminders" -> RemindersTab(store, tick) { tick++ }
             "Activity" -> ActivityTab(store)
@@ -104,12 +106,13 @@ fun CaregiverScreen(store: Store, onBack: () -> Unit) {
 }
 
 @Composable
-private fun ProfileTab(store: Store) {
+private fun ProfileTab(store: Store, dock: DockConnection? = null) {
     val context = LocalContext.current
     var name by remember { mutableStateOf(store.getProfile("name") ?: "") }
     var job by remember { mutableStateOf(store.getProfile("occupation") ?: "") }
     var language by remember { mutableStateOf(store.getProfile("language") ?: "English") }
     var saved by remember { mutableStateOf(false) }
+    var petNeedsPermission by remember { mutableStateOf(false) }
     var invitations by remember { mutableStateOf(store.getProfile("invitations_enabled") == "true") }
     var petEnabled by remember { mutableStateOf(store.getProfile("pet_enabled") == "true") }
     var onlineAiEnabled by remember { mutableStateOf(store.getProfile("online_ai_enabled") != "false") }
@@ -198,15 +201,67 @@ private fun ProfileTab(store: Store) {
             } else ProactiveCompanion.cancel(context)
             if (!petEnabled) context.stopService(Intent(context, PetService::class.java))
             else if (Settings.canDrawOverlays(context)) context.startForegroundService(Intent(context, PetService::class.java))
+            petNeedsPermission = petEnabled && !Settings.canDrawOverlays(context)
             saved = true
         },
         modifier = Modifier.fillMaxWidth().height(64.dp)
     ) { Text("Save profile", fontSize = 22.sp) }
-    if (saved) Text("Saved. ✔", fontSize = 20.sp)
-    if (BuildConfig.DEBUG) {
+    if (petNeedsPermission) {
         Text(
-            "Physical dock button is not yet integrated (no firmware protocol available). " +
-                "This debug-only control activates the same companion path the dock button will use.",
+            "The floating companion needs one more permission. Tap the button, find ${context.packageName} in the list, and allow \"Display over other apps\".",
+            fontSize = 16.sp
+        )
+        Button(
+            onClick = {
+                context.startActivity(
+                    Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:" + context.packageName))
+                )
+            },
+            modifier = Modifier.fillMaxWidth()
+        ) { Text("Open display-over-apps permission") }
+    }
+    if (saved) Text("Saved. ✔", fontSize = 20.sp)
+    if (dock != null) {
+        val blePermission = rememberLauncherForActivityResult(
+            ActivityResultContracts.RequestMultiplePermissions()
+        ) { grants ->
+            if (grants.values.all { it }) {
+                store.setProfile("dock_enabled", "true")
+                dock.enable()
+            }
+        }
+        fun toggleDock(on: Boolean) {
+            if (!on) {
+                store.setProfile("dock_enabled", "false")
+                dock.disable()
+                return
+            }
+            if (dock.hasPermissions()) {
+                store.setProfile("dock_enabled", "true")
+                dock.enable()
+            } else if (Build.VERSION.SDK_INT >= 31) {
+                blePermission.launch(
+                    arrayOf(Manifest.permission.BLUETOOTH_SCAN, Manifest.permission.BLUETOOTH_CONNECT)
+                )
+            }
+        }
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text("Hardware dock", fontSize = 18.sp)
+                Text(
+                    if (dock.connected) "Connected. The dock button activates the companion and the light shows its state."
+                    else if (dock.enabled) "Searching for the dock…"
+                    else "Optional. Links the physical dock button and LED light.",
+                    fontSize = 14.sp
+                )
+            }
+            Switch(checked = dock.enabled, onCheckedChange = { toggleDock(it) })
+        }
+    }
+    if (BuildConfig.DEBUG && dock != null) {
+        Text(
+            "Hardware not connected. This debug-only control activates the same companion " +
+                "path the dock button uses.",
             fontSize = 14.sp
         )
         OutlinedButton(

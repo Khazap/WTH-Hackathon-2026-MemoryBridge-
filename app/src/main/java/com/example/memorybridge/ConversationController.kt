@@ -15,7 +15,8 @@ import kotlinx.coroutines.withContext
 class ConversationController(
     private val store: Store,
     private val inferenceClient: InferenceClient,
-    private val initialName: String?
+    private val initialName: String?,
+    private val screenContext: () -> AppScreenContext = { AssistantContextHolder.current }
 ) {
     val messages = mutableStateListOf<ChatMessage>()
 
@@ -38,6 +39,20 @@ class ConversationController(
     var awaitingStory by mutableStateOf(false)
         private set
     var pendingStory by mutableStateOf<String?>(null)
+        private set
+
+    /**
+     * Hardware dock conversation state. True while a dock-initiated conversation session is
+     * active. Distinguished from a microphone recording: the session persists between
+     * recording turns (context kept), while [RecordingBus.active] tracks the actual mic.
+     * While a hardware session is active, surfaces suppress automatic relistening: every
+     * recording turn must be started by an explicit button press.
+     */
+    var hardwareSessionActive by mutableStateOf(false)
+        private set
+
+    /** One-shot request from the hardware start flow: listen once the greeting speech ends. */
+    var listenAfterSpeech by mutableStateOf(false)
         private set
 
     private var activeJob: Job? = null
@@ -95,16 +110,38 @@ class ConversationController(
         companionState = CompanionState.PROCESSING
         activeJob = scope.launch {
             try {
-                val (snapshot, context) = withContext(Dispatchers.IO) {
+                val preamble = withContext(Dispatchers.IO) {
                     store.bump("talk")
                     val fresh = store.personalSnapshot()
-                    fresh to LocalRetriever.retrieve(input, fresh)
+                    RequestPreamble(
+                        snapshot = fresh,
+                        context = LocalRetriever.retrieve(input, fresh),
+                        screen = screenContext(),
+                        reminders = store.reminders()
+                    )
+                }
+                val snapshot = preamble.snapshot
+                val context = preamble.context
+                val screen = preamble.screen
+                // Phase 9: simple orientation, back, and today's plan requests are answered locally
+                // and deterministically, without a model call or network round trip.
+                val quickReply = QuickReplies.resolve(input, screen, preamble.reminders)
+                if (quickReply != null) {
+                    applyResponse(quickReply)
+                    return@launch
                 }
                 val history = ConversationHistory.bounded(historySource)
+                val contextWithScreen = context.let {
+                    RetrievedContext(
+                        it.items,
+                        it.promptText + "\n- [screen] " + screen.promptLine,
+                        it.hasPersonalData
+                    )
+                }
                 val response = if (onlineConsent && onlineConfigured) {
                     try {
                         inferenceClient.generate(
-                            InferenceRequest(input, snapshot.language, history, context)
+                            InferenceRequest(input, snapshot.language, history, contextWithScreen)
                         )
                     } catch (error: InferenceException) {
                         MemoryKakiAiLog.warn("Online inference fallback code=${error.code} retryable=${error.retryable}", error)
@@ -158,6 +195,8 @@ class ConversationController(
         pendingClarification = null
         awaitingStory = false
         pendingStory = null
+        hardwareSessionActive = false
+        listenAfterSpeech = false
         hasEnded = true
         companionState = CompanionState.IDLE
         messages += ChatMessage(
@@ -176,11 +215,49 @@ class ConversationController(
         pendingClarification = null
         awaitingStory = false
         pendingStory = null
+        hardwareSessionActive = false
+        listenAfterSpeech = false
         lastError = null
         hasEnded = false
         companionState = CompanionState.IDLE
         addGreeting()
     }
+
+    /**
+     * Hardware dock session start (first press, no active session). Initialises the session,
+     * gathers personal and current-screen context, and queues a short personalised opening
+     * line. The active surface speaks it; the microphone opens only when the speech ends
+     * (see [consumeListenAfterSpeech]) so the user never has to press the button again
+     * after the initial greeting. Subsequent presses go straight to the microphone
+     * ([ConversationController.beginListening]); the greeting is never repeated.
+     */
+    fun beginHardwareSession() {
+        if (hardwareSessionActive || isProcessing) return
+        if (hasEnded) reset() // a fresh session reuses the existing conversation reset path
+        hardwareSessionActive = true
+        val name = store.getProfile("name")?.trim()?.takeIf { it.isNotBlank() }
+        val screen = screenContext()
+        val screenLine = if (screen.route == Routes.TALK) "" else "You are on ${screen.screenName}. "
+        messages += ChatMessage(
+            ChatRole.ASSISTANT,
+            "Hello${name?.let { " $it" } ?: ""}. $screenLine" +
+                "I will listen when I finish speaking, so just tell me what you would like.",
+            ReplySource.LOCAL
+        )
+        requestListenAfterSpeech()
+    }
+
+    /** Ends the hardware session (mic turns stay manual-by-press until this is called). */
+    fun endHardwareSession() {
+        hardwareSessionActive = false
+        listenAfterSpeech = false
+    }
+
+    /** Hardware start flow: the microphone should open as soon as the greeting speech ends. */
+    fun requestListenAfterSpeech() { listenAfterSpeech = true }
+
+    /** The active surface consumes this exactly once when its speech finishes. */
+    fun consumeListenAfterSpeech(): Boolean = listenAfterSpeech.also { listenAfterSpeech = false }
 
     fun acceptPendingRoute(): String? = pendingRoute.also { pendingRoute = null }
 
@@ -291,8 +368,7 @@ class ConversationController(
         }
     }
 
-    /** Applies a resolved call request: ask for confirmation, or explain what is missing. */
-    private fun applySmartphoneResolution(resolution: SmartphoneResolution) {
+    /** Applies a resolved call request: ask for confirmation, or explain what is missing. */    private fun applySmartphoneResolution(resolution: SmartphoneResolution) {
         when (resolution) {
             is SmartphoneResolution.Ready -> {
                 pendingSmartphoneAction = resolution.action
@@ -322,6 +398,24 @@ class ConversationController(
     /** Reports the outcome of a confirmed action after the UI attempted to execute it. */
     fun reportActionExecution(message: String) {
         messages += ChatMessage(ChatRole.ASSISTANT, message, ReplySource.LOCAL)
+    }
+
+    /**
+     * Cross-screen assistant activation requests (dock button, pet, debug shortcut). Host
+     * screens observe this counter and start listening — no second assistant is created.
+     */
+    var activationRequest by mutableStateOf(0)
+        private set
+
+    /** Cross-screen stop requests: the active voice session stops wherever it is running. */
+    var stopRequest by mutableStateOf(0)
+        private set
+
+    fun requestActivation() { activationRequest++ }
+
+    fun requestStop() {
+        if (companionState == CompanionState.PROCESSING) cancelPending()
+        stopRequest++
     }
 
     private fun applyResponse(response: StructuredReply) {
@@ -364,8 +458,20 @@ class ConversationController(
         if (companionState == CompanionState.ERROR) companionState = CompanionState.IDLE
     }
 
+    /** The most recent assistant message, for compact assistance surfaces. */
+    fun lastAssistantMessage(): String =
+        messages.lastOrNull { it.role == ChatRole.ASSISTANT }?.text.orEmpty()
+
     private fun addGreeting() {
         messages += ChatMessage(ChatRole.ASSISTANT, Companion.greeting(initialName), ReplySource.LOCAL)
     }
 
 }
+
+/** Fresh data gathered off the main thread before each conversation turn. */
+private data class RequestPreamble(
+    val snapshot: PersonalSnapshot,
+    val context: RetrievedContext,
+    val screen: AppScreenContext,
+    val reminders: List<Reminder>
+)

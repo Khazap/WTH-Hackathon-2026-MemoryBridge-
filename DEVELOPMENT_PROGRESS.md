@@ -2,6 +2,15 @@
 
 Last verified: 2026-11-29 (Asia/Singapore)
 
+## Final sprint close-out (2026-11-29)
+
+- P0 audit of smartphone assistance, AI assistant, voice, navigation, elderly and caregiver journeys found no missing or broken critical functionality: all Phase 7 features (dialler, curated apps, reminders, phone numbers), Phase 8 Kopitiam integration, voice/continuous-session logic, and caregiver tabs are implemented, wired and tested.
+- No new code changes were required; existing behaviour is unchanged in this close-out.
+- Hardware dock integration remains blocked: no confirmed firmware specifications or protocol exist, so nothing further was fabricated. The debug-only simulated dock button remains the only hardware path.
+- Final verification gate passed: `assembleDebug` successful, `testDebugUnitTest` 51/51 passing (including 13 KopitiamBridge tests and 13 SmartphoneAction tests), `lintDebug` clean with no errors.
+- Remaining manual verification before demo: physical-device microphone/TTS round trip, Emulator camera/webview hand-tracking performance for Kopitiam (`docs/UI_UX_HANDOFF.md`), and real spoken Mandarin/Hokkien availability checks.
+- Working tree contains unstaged elderly-experience refinements; nothing staged, committed, or pushed.
+
 ## P0 AI experience correction
 
 - The launcher now opens directly into MemoryKaki. The former elderly feature dashboard is no longer the primary route; manual Games, Memories, Family, and Phone Help remain under a discreet `More` fallback.
@@ -62,6 +71,7 @@ Last verified: 2026-11-29 (Asia/Singapore)
 - Caregiver Activity tab now shows recent completed Kopitiam orders alongside existing counters.
 - Conversational launch: `OPEN_KOPITIAM` intent (backend-prompted and offline fallback), routing to the Kopitiam screen via all standard confirmation paths, plus Games grid and Reminiscence picker entries.
 - Hardware (Â§8.10): no dock firmware/protocol exists yet, so nothing is fabricated. A debug-only adult-mode control simulates the future dock button by invoking the same companion-activation path the real button will use.
+- The teammate's later plain-text handover (`references/Kopitiam_Source.txt`) was confirmed byte-identical to the already-integrated `MemoryBridge_Kopitiam_V7.html`, so no re-integration was needed and no existing changes were redone. Re-verified end-to-end on 2026-11-29.
 
 ### Phase 8 verification
 
@@ -195,3 +205,61 @@ SHA-256: `EB0EE6B08710C3D09AE947483F50D0EEFF004C844DC8B538E7F8B957663C2CBC`
 3. Select real local photos and verify persistence after process/device restart.
 4. Run the full story/appreciation workflow and exhaustive ten-game test matrix.
 5. Continue to Phase 7 only after this branch is reviewed/integrated.
+
+## Sprint: hardware dock integration + interface simplification (Phase 10)
+
+Completed:
+- `DockHardware.kt` (new): provisional BLE dock contract (`DockBleContract`), LED state mapping (`DockLed`, 1:1 with the companion state machine), button debounce (`DockButtonGate`), and `DockConnection` (scan/connect/GATT, LED writes, auto-reconnect, graceful no-op without Bluetooth/permissions). See `HARDWARE_DOCK_SPEC.md`.
+- `MainActivity.kt`: single dock connection wired to the one existing ConversationController via a `VoiceHost` registry (no second assistant). Button press: idle/error activates context-aware listening (opens the assistant sheet when not on Talk), listening/speaking stops the session, processing ignores repeats. LED mirrors the live companion state. Touchscreen controls remain available.
+- `IntegrationContracts.kt`: `VoiceHost` shared contract.
+- `TalkScreen.kt` / `ContextAssistant.kt`: surfaces register their session controls; the sheet honours dock-initiated activation.
+- `CaregiverScreen.kt`: caregiver-facing hardware section (enable/disable, status, Bluetooth runtime permissions); the simulated dock button remains debug-only.
+- Floating help button no longer covers game screens (dock button is the in-activity help path).
+- BLE permissions added to the manifest.
+
+Not verified (no physical hardware):
+- No ESP32 exists on our side. The BLE contract is provisional ceiling-side only; LED colours, UUIDs, and button format must be confirmed against firmware before physical testing.
+- Emulator smoke tests confirmed the app runs with Bluetooth unavailable (graceful no-op) and the caregiver toggle does not crash; pairing, reconnection, and LED updates require a real device + dock.
+
+## Sprint: hardware dock recording interaction (two-press conversation)
+
+Refined the dock button interaction per the hardware teammate's flow (see HARDWARE_DOCK_SPEC.md):
+
+- `ConversationController`: new hardware session state (`hardwareSessionActive` — distinct from active microphone recording), `beginHardwareSession()` (initialises session, gathers personal + current-screen context, queues a short personalised greeting, sets `listenAfterSpeech`), greeting spoken once, context kept between recording turns, `endConversation`/`reset` clear the session state.
+- First press: greeting plays, microphone opens automatically when TTS finishes (consumed via `hwListenSignal` in TalkScreen and ContextAssistantSheet). Subsequent presses: press = record, press again = stop + submit through the existing conversation path, idle until next press. Continuous relistening is disabled during hardware sessions; touchscreen continuous mode is unchanged.
+- Interruption: press while SPEAKING stops TTS and records; press while PROCESSING resolves the firmware's pending request with the ERROR command instead of hanging.
+- `RecordingBus` (new, `DockHardware.kt`): one shared microphone-activity state machine used by both touchscreen and hardware paths; idempotent; `failed()` reports unfulfillable recording requests.
+- `VoiceInputController`: fires RECORDING_ON only when the recognizer is genuinely ready (`onReadyForSpeech`), RECORDING_OFF on user stop, ASR results/errors, and cancel; start failures route to `failed()`.
+- Dock LED now mirrors actual microphone activity (RECORDING_ON/OFF/ERROR commands on the LED characteristic); duplicate writes suppressed; connect writes the current state deferred past the descriptor write.
+- BLE UUIDs, GATT structure, scan filters, and reconnection behaviour unchanged from the previous sprint (`DockBleContract`).
+- Tests: `RecordingBusTest` (8 tests) covering bus event idempotence, failure resolution, and the press gate; full suite 70/70 passing; lint clean; touch mic flow re-verified on the emulator (listening state reached, no crash).
+
+Still unverified: no physical ESP32/dock exists on our side, so pairing, GATT commands, LED behaviour, and the full two-press flow require a device + firmware before the hackathon demo.
+
+## Sprint: BLE contract correction (confirmed firmware)
+
+Corrected the dock BLE implementation to the hardware teammate's confirmed firmware contract
+(previous UUIDs/payloads were provisional and wrong):
+
+- Device name `MemoryKaki`; service `12345678-1234-1234-1234-1234567890ab`; event characteristic
+  `abcd1234-5678-90ab-cdef-1234567890ab` (notify); command characteristic
+  `dcba4321-8765-09ba-fedc-0987654321ba` (write). All payloads are exact, case-sensitive UTF-8
+  strings: incoming `START_RECORDING_REQUEST` / `STOP_RECORDING_REQUEST`; outgoing
+  `RECORDING_ON` / `RECORDING_OFF` / `ERROR`. No hexadecimal command codes, no READY command
+  (firmware determines readiness via notification subscription). One blue LED, not RGB.
+- `DockHardware.kt` rewritten around the confirmed contract (DockBleContract, DockEventParser,
+  DockConnection with renamed request callbacks); greeting/two-press conversation flow preserved.
+- New `DockBleContractTest` (11 tests) verifies the contract at byte level: exact transmitted
+  UTF-8 bytes per command, exact-case notification parsing (trailing CRLF tolerated), rejection
+  of wrong-case/unknown/wrong-direction payloads, and the confirmed UUIDs/device name.
+- `MainActivity.kt`: dock request handlers renamed (`onStartRecordingRequest` /
+  `onStopRecordingRequest`); STOP requests stop+submit when listening, otherwise send the true
+  state (RECORDING_OFF) so no firmware request is left unresolved.
+- `HARDWARE_DOCK_SPEC.md` rewritten for the confirmed contract (blue LED, no READY command,
+  >=20 s pending-request window).
+- Created `docs/UI_UX_HANDOFF.md` (was referenced but missing) for the frontend teammate.
+- Verification gate: assembleDebug, testDebugUnitTest 81/81 (incl. 11 new DockBleContractTest),
+  lintDebug clean. Emulator smoke: app boots and reaches listening state, no crash.
+
+Still unverified: no physical ESP32/dock on the app side; pairing, GATT command delivery, LED
+behaviour, and the two-press flow require a real device + firmware.

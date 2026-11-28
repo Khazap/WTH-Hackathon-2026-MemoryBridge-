@@ -17,18 +17,22 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
@@ -48,6 +52,18 @@ private const val KOPITIAM_PAGE = "$KOPITIAM_ORIGIN/assets/kopitiam/index.html"
 
 /** Result of one completed Kopitiam order, reported through the narrow native bridge. */
 data class KopitiamResult(val score: Int, val drink: String, val spread: String)
+
+/**
+ * Phase 9: narrowly scoped, validated activity events derived from the teammate's real game
+ * state machine (listen → coffee → toast → served, plus explicit help requests). Events drive
+ * timely spoken guidance; nothing is simulated and no completion is assumed.
+ */
+data class KopitiamGameEvent(
+    val type: String,   // order | stage | help
+    val stage: String?, // coffee | toast | served (stage events only)
+    val drink: String?,
+    val spread: String?
+)
 
 /** Parses and validates the game's completion payloads. Pure JVM for unit testing. */
 object KopitiamBridgeValidator {
@@ -80,6 +96,26 @@ object KopitiamBridgeValidator {
     }
 
     fun details(result: KopitiamResult): String = "order: ${result.drink} / ${result.spread}"
+
+    /** Parses the game's lifecycle events with the same strict limits as completions. */
+    fun parseEvent(json: String): KopitiamGameEvent? {
+        if (json.length > 300) return null
+        val type = stringField(json, "type") ?: return null
+        return when (type) {
+            "order" -> KopitiamGameEvent(
+                "order", null,
+                stringField(json, "drink")?.take(40),
+                stringField(json, "spread")?.take(40)
+            )
+            "stage" -> {
+                val stage = stringField(json, "stage") ?: return null
+                if (stage !in setOf("coffee", "toast", "served")) return null
+                KopitiamGameEvent("stage", stage, null, null)
+            }
+            "help" -> KopitiamGameEvent("help", null, null, null)
+            else -> null
+        }
+    }
 }
 
 /**
@@ -90,7 +126,8 @@ object KopitiamBridgeValidator {
 private class KopitiamBridge(
     private val context: Context,
     private val store: Store,
-    private val tts: TextToSpeech
+    private val tts: TextToSpeech,
+    private val onGameEvent: (KopitiamGameEvent) -> Unit = {}
 ) {
     private var lastPayload: String? = null
     private var lastPayloadAt = 0L
@@ -124,6 +161,13 @@ private class KopitiamBridge(
             }
             tts.speak(text, TextToSpeech.QUEUE_FLUSH, null, "kopitiam-${System.nanoTime()}")
         }
+    }
+
+    /** Phase 9: validated, real game-state events used for timely spoken guidance. */
+    @JavascriptInterface
+    fun onGameEvent(json: String) {
+        val event = KopitiamBridgeValidator.parseEvent(json) ?: return
+        android.os.Handler(context.mainLooper).post { onGameEvent(event) }
     }
 
     @JavascriptInterface
@@ -197,6 +241,74 @@ fun KopitiamScreen(store: Store, onBack: () -> Unit) {
 
     val tts = remember { TextToSpeech(context) { } }
 
+    // Phase 9: optional, event-driven spoken guidance. One instruction at a time; the game's
+    // own audio is quieted first so native guidance and game speech never overlap.
+    var guideEnabled by rememberSaveable { mutableStateOf(false) }
+    var guideLine by rememberSaveable { mutableStateOf<String?>(null) }
+    var lastOrder by remember { mutableStateOf("" to "") }
+
+    fun hushGameAudio() {
+        webView?.evaluateJavascript(
+            "window.MemoryKakiPage&&window.MemoryKakiPage.hush&&window.MemoryKakiPage.hush()", null
+        )
+    }
+
+    fun speakGuide(line: String) {
+        guideLine = line
+        hushGameAudio()
+        tts.language = Locale("en", "SG")
+        tts.speak(line, TextToSpeech.QUEUE_FLUSH, null, "guide-${System.nanoTime()}")
+    }
+
+    /** Only real, validated game events advance the guidance; help requests repeat it. */
+    fun onGameEvent(event: KopitiamGameEvent) {
+        when (event.type) {
+            "order" -> {
+                lastOrder = (event.drink ?: "kopi") to (event.spread ?: "kaya")
+                AssistantContextHolder.current = AppScreenContext(
+                    Routes.KOPITIAM, activity = "kopitiam", step = "listening to the customer's order"
+                )
+                if (guideEnabled) {
+                    speakGuide(
+                        "The customer would like ${lastOrder.first} and ${lastOrder.second} toast. " +
+                            "Press the button to hear the order, then tap Start."
+                    )
+                }
+            }
+            "stage" -> when (event.stage) {
+                "coffee" -> {
+                    AssistantContextHolder.current = AppScreenContext(
+                        Routes.KOPITIAM, activity = "kopitiam", step = "preparing the drink"
+                    )
+                    if (guideEnabled) {
+                        speakGuide(
+                            "Now make the drink. Take a cup, pull the coffee sock four times, " +
+                                "choose the powder, add water, and stir."
+                        )
+                    }
+                }
+                "toast" -> {
+                    AssistantContextHolder.current = AppScreenContext(
+                        Routes.KOPITIAM, activity = "kopitiam", step = "preparing the toast"
+                    )
+                    if (guideEnabled) {
+                        speakGuide(
+                            "Now prepare the toast: spread the ${lastOrder.second}, close the toast, " +
+                                "and put it on the plate. Then press Serve."
+                        )
+                    }
+                }
+                "served" -> {
+                    AssistantContextHolder.current = AppScreenContext(
+                        Routes.KOPITIAM, activity = "kopitiam", step = "served the order"
+                    )
+                    if (guideEnabled) speakGuide("You served the order. Well done!")
+                }
+            }
+            "help" -> guideLine?.let { speakGuide(it) }
+        }
+    }
+
     DisposableEffect(Unit) {
         onDispose {
             runCatching { webView?.evaluateJavascript("window.MemoryKakiPage&&window.MemoryKakiPage.stop()", null) }
@@ -229,6 +341,31 @@ fun KopitiamScreen(store: Store, onBack: () -> Unit) {
                 }
             }
         }
+        // Phase 9: guidance controls (toggle, repeat) sit directly above the game.
+        Row(
+            Modifier.fillMaxWidth().padding(horizontal = 12.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            OutlinedButton(onClick = {
+                guideEnabled = !guideEnabled
+                if (guideEnabled) {
+                    speakGuide("Guidance is on. I will tell you what to do, one step at a time.")
+                }
+            }, modifier = Modifier.weight(1f)) {
+                Text(if (guideEnabled) "🔊 Guidance on" else "🔇 Guidance off", fontSize = 14.sp)
+            }
+            if (guideEnabled) {
+                OutlinedButton(onClick = { guideLine?.let { speakGuide(it) } }, Modifier.weight(1f)) {
+                    Text("↻ Say again", fontSize = 14.sp)
+                }
+            }
+        }
+        if (guideEnabled) {
+            guideLine?.let {
+                Text(it, fontSize = 14.sp, modifier = Modifier.padding(horizontal = 12.dp))
+            }
+        }
         AndroidView(
             modifier = Modifier.fillMaxSize(),
             factory = { ctx ->
@@ -248,7 +385,10 @@ fun KopitiamScreen(store: Store, onBack: () -> Unit) {
                             ) == PackageManager.PERMISSION_GRANTED
                         }
                     )
-                    addJavascriptInterface(KopitiamBridge(ctx, store, tts), "MemoryKakiAndroid")
+                    addJavascriptInterface(
+                        KopitiamBridge(ctx, store, tts, onGameEvent = ::onGameEvent),
+                        "MemoryKakiAndroid"
+                    )
                     loadUrl(KOPITIAM_PAGE)
                     webView = this
                 }
