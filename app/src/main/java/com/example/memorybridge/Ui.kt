@@ -1,6 +1,15 @@
 package com.example.memorybridge
 
 import android.speech.tts.TextToSpeech
+import android.media.ToneGenerator
+import android.media.AudioManager
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
@@ -20,7 +29,11 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.scale
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -57,6 +70,44 @@ fun BigButton(label: String, onClick: () -> Unit) {
 @Composable
 fun BigText(text: String) {
     Text(text, fontSize = 24.sp, lineHeight = 34.sp)
+}
+
+/** Shared elderly-facing visual language: warm, high contrast, generous spacing. */
+object MemoryKakiColors {
+    val WarmCream = Color(0xFFFFF8EC)
+    val Teal = Color(0xFF006B68)
+    val Gold = Color(0xFFE7A63A)
+    val Coral = Color(0xFFC94A3A)
+    val Ink = Color(0xFF1F2933)
+}
+
+@Composable
+fun CompanionAvatar(state: CompanionState, modifier: Modifier = Modifier) {
+    val active = state == CompanionState.LISTENING || state == CompanionState.SPEAKING
+    val scale by animateFloatAsState(
+        if (active) 1.05f else 1f,
+        animationSpec = if (active) infiniteRepeatable(tween(700), RepeatMode.Reverse) else tween(250),
+        label = "companionPulse"
+    )
+    val alpha by animateFloatAsState(if (state == CompanionState.PROCESSING) .62f else 1f, label = "companionAlpha")
+    Image(
+        painter = painterResource(R.drawable.memorykaki_otter),
+        contentDescription = "MemoryKaki companion, ${state.name.lowercase()}",
+        modifier = modifier.scale(scale).alpha(alpha)
+    )
+}
+
+@Composable
+fun GentlePanel(content: @Composable ColumnScope.() -> Unit) {
+    Column(
+        Modifier.fillMaxWidth().background(MemoryKakiColors.WarmCream, RoundedCornerShape(24.dp)).padding(18.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+        content = content
+    )
+}
+
+fun playGentleCue(kind: Int = ToneGenerator.TONE_PROP_BEEP2) {
+    ToneGenerator(AudioManager.STREAM_MUSIC, 35).startTone(kind, 90)
 }
 
 /**

@@ -4,10 +4,19 @@ import java.io.IOException
 import java.net.HttpURLConnection
 import java.net.SocketTimeoutException
 import java.net.URL
+import android.util.Log
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
+
+/** Logging wrapper keeps local JVM tests independent from Android's unmocked Log implementation. */
+object MemoryKakiAiLog {
+    private const val TAG = "MemoryKakiAI"
+    fun info(message: String) = runCatching { Log.i(TAG, message) }
+    fun warn(message: String, error: Throwable? = null) = runCatching { Log.w(TAG, message, error) }
+    fun error(message: String, error: Throwable? = null) = runCatching { Log.e(TAG, message, error) }
+}
 
 interface InferenceClient {
     val isConfigured: Boolean
@@ -82,21 +91,29 @@ class ProxyInferenceClient(
                 }
             })
         }.toString()
+        val targetUrl = proxyBaseUrl.trimEnd('/') + "/v1/chat"
+        val startedAt = System.currentTimeMillis()
+        MemoryKakiAiLog.info("Online request started provider=proxy model=server-configured endpoint=${safeEndpoint(targetUrl)}")
 
         val response = try {
             transport.postJson(
-                proxyBaseUrl.trimEnd('/') + "/v1/chat",
+                targetUrl,
                 payload,
                 connectTimeoutMs,
                 readTimeoutMs
             )
         } catch (e: SocketTimeoutException) {
+            MemoryKakiAiLog.error("Online request timeout durationMs=${System.currentTimeMillis() - startedAt}", e)
             throw InferenceException("timeout", "The online AI took too long to respond.", true, e)
         } catch (e: IOException) {
+            MemoryKakiAiLog.error("Online request network failure durationMs=${System.currentTimeMillis() - startedAt} type=${e.javaClass.simpleName}", e)
             throw InferenceException("network", "The online AI is unavailable right now.", true, e)
         }
 
+        MemoryKakiAiLog.info("Online response status=${response.statusCode} durationMs=${System.currentTimeMillis() - startedAt}")
+
         if (response.statusCode !in 200..299) {
+            MemoryKakiAiLog.warn("Online HTTP failure status=${response.statusCode} error=${sanitizedError(response.body)}")
             val message = when (response.statusCode) {
                 429 -> "The online AI is busy. Please try again shortly."
                 in 500..599 -> "The online AI service is temporarily unavailable."
@@ -106,11 +123,23 @@ class ProxyInferenceClient(
         }
 
         return try {
-            StructuredReplyParser.parse(response.body).copy(source = ReplySource.ONLINE)
+            StructuredReplyParser.parse(response.body).copy(source = ReplySource.ONLINE).also {
+                MemoryKakiAiLog.info("Online response parsed intent=${it.intent.name}")
+            }
         } catch (e: Exception) {
+            MemoryKakiAiLog.error("Online response parse failure status=${response.statusCode} error=${e.javaClass.simpleName}", e)
             throw InferenceException("invalid_response", "The online AI returned an invalid response.", false, e)
         }
     }
+
+    private fun safeEndpoint(value: String): String = try {
+        URL(value).let { "${it.protocol}://${it.host}${it.path}" }
+    } catch (_: Exception) { "invalid-url" }
+
+    private fun sanitizedError(raw: String): String = try {
+        val error = JSONObject(raw).optJSONObject("error")
+        error?.optString("code")?.take(80)?.ifBlank { "unspecified" } ?: "non_json_error"
+    } catch (_: Exception) { "non_json_error" }
 }
 
 object StructuredReplyParser {

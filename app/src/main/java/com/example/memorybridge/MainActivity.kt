@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.systemBarsPadding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
@@ -50,10 +51,11 @@ object Routes {
     const val CAREGIVER = "caregiver"
     const val HAWKER = "hawker"
     const val REMINISCENCE = "reminiscence"
+    const val REMINDERS = "reminders"
 }
 
 private data class ActivationRequest(
-    val route: String = Routes.HOME,
+    val route: String = Routes.TALK,
     val startListening: Boolean = false,
     val sequence: Int = 0
 )
@@ -79,7 +81,7 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun activationFrom(intent: Intent?): ActivationRequest = ActivationRequest(
-        route = intent?.getStringExtra("route") ?: Routes.HOME,
+        route = intent?.getStringExtra("route") ?: Routes.TALK,
         startListening = intent?.getBooleanExtra(CompanionActivation.EXTRA_START_LISTENING, false) == true,
         sequence = ++activationSequence
     )
@@ -97,18 +99,20 @@ private fun MemoryBridgeApp(activation: ActivationRequest = ActivationRequest())
             initialName = store.getProfile("name")
         )
     }
-    var screen by rememberSaveable { mutableStateOf(activation.route) }
+    var screen by rememberSaveable {
+        mutableStateOf(if (activation.route == Routes.HOME) Routes.TALK else activation.route)
+    }
     var returnToConversation by rememberSaveable { mutableStateOf(false) }
 
     LaunchedEffect(activation.sequence) {
-        if (activation.sequence > 0) screen = activation.route
+        if (activation.sequence > 0) screen = if (activation.route == Routes.HOME) Routes.TALK else activation.route
     }
 
     val back: () -> Unit = {
-        screen = if (returnToConversation) Routes.TALK else Routes.HOME
+        screen = Routes.TALK
         returnToConversation = false
     }
-    BackHandler(enabled = screen != Routes.HOME) { back() }
+    BackHandler(enabled = screen != Routes.TALK) { back() }
     val go: (String) -> Unit = { screen = it }
     val goFromConversation: (String) -> Unit = {
         returnToConversation = true
@@ -121,18 +125,22 @@ private fun MemoryBridgeApp(activation: ActivationRequest = ActivationRequest())
 
     Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
         Column(Modifier.fillMaxSize().systemBarsPadding()) {
-            when (screen) {
-                Routes.TALK -> TalkScreen(
+            when {
+                screen == Routes.TALK -> TalkScreen(
                     store, conversation, appScope, back, goFromConversation,
                     autoListenToken = if (activation.startListening) activation.sequence else 0
                 )
-                Routes.GAMES -> GamesScreen(back, store)
-                Routes.HAWKER -> GamesScreen(back, store, initialGame = "hawker")
-                Routes.REMINISCENCE -> GamesScreen(back, store, initialGame = "move")
-                Routes.MEMORIES -> MemoriesScreen(store, back)
-                Routes.FAMILY -> FamilyScreen(store, back, go)
-                Routes.PHONE_HELP -> PhoneHelpScreen(store, back)
-                Routes.CAREGIVER -> CaregiverScreen(store, back)
+                screen == Routes.GAMES -> GamesScreen(back, store)
+                screen == Routes.HAWKER -> GamesScreen(back, store, initialGame = "hawker")
+                screen == Routes.REMINISCENCE -> GamesScreen(back, store, initialGame = "move")
+                screen == Routes.MEMORIES -> MemoriesScreen(store, back)
+                screen.startsWith("${Routes.FAMILY}:") -> FamilyScreen(
+                    store, back, go, android.net.Uri.decode(screen.substringAfter(':'))
+                )
+                screen == Routes.FAMILY -> FamilyScreen(store, back, go)
+                screen == Routes.PHONE_HELP -> PhoneHelpScreen(store, back)
+                screen == Routes.REMINDERS -> RemindersScreen(store, back)
+                screen == Routes.CAREGIVER -> CaregiverScreen(store, back)
                 else -> HomeScreen(store, openManual)
             }
         }
@@ -168,6 +176,16 @@ fun HomeScreen(store: Store, onOpen: (String) -> Unit) {
             TextButton(onClick = { onOpen(Routes.CAREGIVER) }) { Text("Caregiver") }
         }
 
+        GentlePanel {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                CompanionAvatar(CompanionState.IDLE, Modifier.size(112.dp))
+                Column(Modifier.weight(1f)) {
+                    Text("A friendly chat, whenever you want", fontSize = 24.sp, lineHeight = 30.sp)
+                    Text("I can chat, remember, and help you enjoy familiar things.", fontSize = 17.sp)
+                }
+            }
+        }
+
         // Main control: big and first
         Button(
             onClick = { onOpen(Routes.TALK) },
@@ -177,6 +195,7 @@ fun HomeScreen(store: Store, onOpen: (String) -> Unit) {
         BigButton(if (zh) "🎮  玩游戏" else "🎮  Play Games") { onOpen(Routes.GAMES) }
         BigButton(if (zh) "📷  我的回忆" else "📷  My Memories") { onOpen(Routes.MEMORIES) }
         BigButton(if (zh) "👪  我的家人" else "👪  My Family") { onOpen(Routes.FAMILY) }
+        BigButton(if (zh) "🔔  我的提醒" else "🔔  My Reminders") { onOpen(Routes.REMINDERS) }
         BigButton(if (zh) "📱  手机帮助" else "📱  Phone Help") { onOpen(Routes.PHONE_HELP) }
 
         // C7: one optional suggestion linked to a saved memory

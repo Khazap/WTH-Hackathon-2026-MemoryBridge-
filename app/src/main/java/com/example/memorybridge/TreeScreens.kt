@@ -18,6 +18,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -110,15 +111,18 @@ private fun Node(emoji: String, name: String, sub: String, modifier: Modifier = 
 }
 
 @Composable
-fun FamilyScreen(store: Store, onBack: () -> Unit, go: (String) -> Unit) {
+fun FamilyScreen(store: Store, onBack: () -> Unit, go: (String) -> Unit, initialPersonName: String? = null) {
     val speak = rememberSpeaker(store.getProfile("language") ?: "English")
     val people = remember { store.people() }
     val memories = remember { store.memories() }
-    var selected by remember { mutableStateOf<Person?>(null) }
+    var selected by remember(initialPersonName, people) {
+        mutableStateOf(people.firstOrNull { it.name.equals(initialPersonName, ignoreCase = true) })
+    }
     var showAll by remember { mutableStateOf(false) }
     val p = selected
 
     if (p != null) {
+        val callContext = LocalContext.current
         ScreenScaffold(p.name, onBack = { selected = null }) {
             if (p.photoUri != null) LocalPhoto(p.photoUri, "Photo of ${p.name}")
             else Text(avatar(p.relation), fontSize = 80.sp)
@@ -136,7 +140,16 @@ fun FamilyScreen(store: Store, onBack: () -> Unit, go: (String) -> Unit) {
                 modifier = Modifier.fillMaxWidth().height(72.dp)
             ) { Text("🔊  Read it to me", fontSize = 24.sp) }
             OutlinedButton(
-                onClick = { go(Routes.PHONE_HELP) },
+                onClick = {
+                    val phone = p.phone?.trim()
+                    if (!phone.isNullOrEmpty()) {
+                        if (!SmartphoneActionExecutor.openDialer(callContext, p)) {
+                            go(Routes.PHONE_HELP)
+                        }
+                    } else {
+                        go(Routes.PHONE_HELP)
+                    }
+                },
                 modifier = Modifier.fillMaxWidth().height(72.dp)
             ) { Text("📞  Help me call ${p.name}", fontSize = 22.sp) }
         }

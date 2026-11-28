@@ -14,7 +14,9 @@ class CompanionCoreIntentTest {
 
     @Test fun routesGames() = assertIntent("I want to play a game", CompanionIntent.OPEN_GAMES)
     @Test fun routesReminiscence() = assertIntent("I miss making kopi", CompanionIntent.OPEN_REMINISCENCE)
-    @Test fun routesPhoneHelp() = assertIntent("Help me call my daughter", CompanionIntent.OPEN_PHONE_HELP)
+    // Phase 7: calls to saved people now resolve to CALL_PERSON (confirmed, dialler only).
+    @Test fun routesCallRequest() = assertIntent("Help me call my daughter", CompanionIntent.CALL_PERSON)
+    @Test fun routesPhoneHelp() = assertIntent("How do I use the phone to message?", CompanionIntent.OPEN_PHONE_HELP)
     @Test fun routesFamily() = assertIntent("Tell me about Mei Ling", CompanionIntent.OPEN_FAMILY)
     @Test fun routesMemories() = assertIntent("Show my working life memories", CompanionIntent.OPEN_MEMORIES)
     @Test fun startsStorytelling() = assertIntent("I want to tell you a story", CompanionIntent.START_STORYTELLING)

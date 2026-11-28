@@ -2,6 +2,52 @@
 
 Last verified: 2026-11-28 (Asia/Singapore)
 
+## P0 AI experience correction
+
+- The launcher now opens directly into MemoryKaki. The former elderly feature dashboard is no longer the primary route; manual Games, Memories, Family, and Phone Help remain under a discreet `More` fallback.
+- Replaced the long scrolling Talk form with a fixed voice-first layout: prominent otter, personalised greeting, state guidance, large microphone/stop controls, readable subtitle history, text fallback, confirmation controls, caregiver access, and end-chat action.
+- Removed backend/proxy/source/internal-state labels from the normal elderly interface. Online-AI consent and its data disclosure now live in caregiver Profile settings and are enabled by default for the fictional demo unless a caregiver disables them.
+- Corrected TTS routing from accessibility volume to navigation-guidance speech audio, added transient audio focus, selected the best installed non-network locale voice, retained a clear 0.88x rate, and abandoned focus on completion/error/stop. Per-utterance volume is normalised without changing device volume.
+- Speech recognition no longer cancels and immediately restarts the recognizer. It uses explicit silence windows, guards duplicate starts, and produces controlled permission/network/no-match fallbacks.
+- Added explicitly activated continuous voice sessions: after TTS completion, MemoryKaki waits 700 ms and resumes one-shot listening. Stop/end disables relistening, cancels recognition/processing/speech, and prevents TTS feedback capture.
+- Confirmed the real configured LLM path at runtime: the local proxy logged a completed provider request for `I'm bored`; MemoryKaki returned a natural activity suggestion, requested confirmation, opened Games after acceptance, and returned to the same retained conversation.
+- Family intents can now carry a validated `personName` parameter and open the matching saved family profile directly. Offline relation matching also resolves requests such as `my granddaughter` from local records.
+- Added an explicit ordinary-conversation fallback for `I just want to talk`, avoiding unnecessary activity suggestions.
+- Replaced the floating cat with the same otter asset. The overlay is stationary; invitation text uses a short-lived teal bubble above the otter rather than a persistent overlapping yellow box.
+
+### P0 verification
+
+- API 37 emulator: launcher opened directly to the companion; large microphone was above the fold; no dashboard or developer status text was present.
+- Speech recognizer entered listening; the emulator's lack of audio produced a controlled on-screen error. Real transcription accuracy remains a physical-device requirement.
+- Configured provider request completed and returned an online response; activity confirmation, route execution, Back return, and history retention were runtime-verified.
+- `assembleDebug`, 24 JVM unit tests, `lintDebug`, 3 connected emulator tests, and 5 backend tests passed. Lint has no errors.
+
+### Remaining physical-device checks
+
+- Subjective TTS loudness, clarity, selected installed voice, microphone accuracy, and continuous spoken multi-turn timing cannot be established from the silent emulator. The audio routing/focus lifecycle is corrected, but a physical-device listening test is still required before calling the volume issue fully verified.
+- The emulator could verify listening state and provider execution only; it could not supply natural microphone audio for a complete spoken round trip.
+
+## Elderly experience refinement (in progress on `feat/elderly-experience-refinement`)
+
+- Branch was created with the prior Phases 3–6 working changes intentionally carried forward unstaged, at user direction. Nothing has been staged, committed, merged, or pushed.
+- Added a locally bundled, generated MemoryKaki otter companion illustration (`res/drawable-nodpi/memorykaki_otter.png`) and a small shared elderly-facing visual system: warm cream panels, high-contrast teal emphasis, and a subtle companion state pulse.
+- Refined the Talk surface into a clearer voice-first companion experience: character, readable current-state explanation, large existing Speak/Stop controls, subtitles, and conversation continuity remain intact.
+- Added a warm companion introduction panel to Home while preserving existing manual navigation as a fallback.
+- Refined the Hawker Centre opening with a recognisable named hawker-stall scene card and familiar-food context, while retaining the existing order, hint, replay, and supportive feedback mechanics.
+- Refined touch reminiscence with contextual kopitiam/kitchen/garden panels. Kopi now shows a pot/cup visual fill treatment; all touch/skip behavior and Raphael's independent gesture contract remain unchanged. A quiet completion cue is intentionally separate from spoken TTS.
+
+### Refinement verification
+
+- `assembleDebug testDebugUnitTest`: passed after refinement edits.
+- Final installed debug APK smoke test on API 37 emulator: Home, refined Talk, MemoryKaki avatar/state text, and Speak control rendered; no crash-log entries.
+- The generated illustration is locally bundled; no external runtime asset download is used.
+
+### Refinement limitations
+
+- No photorealistic personal imagery is fabricated; only caregiver-selected local photo URIs are shown as personal records.
+- Gentle sound currently uses an Android system tone only for activity completion; actual audio mix/volume needs physical-device review.
+- The richer activity visuals currently focus on P0 Hawker Centre and kopi; remaining games remain functional prototypes pending a separate visual pass.
+
 ## Branch and sprint status
 
 - Current branch: `feat/core-mvp-integration`

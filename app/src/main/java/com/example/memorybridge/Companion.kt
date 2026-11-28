@@ -25,6 +25,12 @@ object Companion {
                 source = ReplySource.OFFLINE_FALLBACK
             )
         }
+        if (hasAny(text, "just want to talk", "just talk", "chat with me", "keep talking")) {
+            return StructuredReply(
+                "Of course. We can simply talk. What would you like to chat about?",
+                source = ReplySource.OFFLINE_FALLBACK
+            )
+        }
         if (hasAny(text, "suggest", "bored", "what can i do", "what should i do")) {
             return StructuredReply(
                 deterministicSuggestion(snapshot),
@@ -65,6 +71,70 @@ object Companion {
                 source = ReplySource.OFFLINE_FALLBACK
             )
         }
+        if (hasAny(text, "reminders", "my reminders", "appointments", "my routine", "daily routine", "today's plan", "todays plan", "what's on today", "whats on today", "what is on today")) {
+            return StructuredReply(
+                "Let me show your reminders and appointments.",
+                CompanionIntent.VIEW_REMINDERS,
+                requiresConfirmation = true,
+                source = ReplySource.OFFLINE_FALLBACK
+            )
+        }
+        // Phase 7: opening a well-known app, falling back to phone help guidance.
+        val openAppMatch = Regex("open (the |my |)(\\w+)").find(text)?.groupValues?.get(2)
+        if (openAppMatch != null && hasAny(text, "open", "launch", "start")) {
+            val matcher = listOf(
+                "whatsapp" to "whatsapp", "youtube" to "youtube", "camera" to "camera",
+                "photos" to "photos", "photo" to "photos", "gallery" to "photos",
+                "music" to "music", "clock" to "clock", "alarm" to "clock",
+                "weather" to "weather", "calculator" to "calculator", "calendar" to "calendar",
+                "messages" to "messages", "message" to "messages", "sms" to "messages",
+                "phone" to "phone", "browser" to "browser"
+            ).firstOrNull { (word, _) -> openAppMatch.contains(word) }
+            if (matcher != null && AppCatalog.resolve(matcher.second) != null) {
+                val entry = AppCatalog.resolve(matcher.second)!!
+                return StructuredReply(
+                    "${entry.confirmQuestion}",
+                    CompanionIntent.OPEN_APP,
+                    parameters = mapOf("app" to entry.key),
+                    requiresConfirmation = true,
+                    source = ReplySource.OFFLINE_FALLBACK
+                )
+            }
+        }
+        // Phase 7: request to call a saved family member or doctor. The controller resolves
+        // the exact person, asks for confirmation, and handles missing numbers or ambiguity.
+        if (hasAny(text, "call", "ring", "dial") && !hasAny(text, "game", "activity", "recall")) {
+            val cleaned = text
+                .replace(Regex("^(please |can you |could you |i want to |i would like to |help me |i'd like to )+"), "")
+                .replace(Regex("( for me| please| now)+$"), "")
+            val name = Regex("(?:call|ring|dial) (?:my |the |a |an )?([\\w' -]+)")
+                .find(cleaned)?.groupValues?.get(1)?.trim()
+            val matched = SmartphoneActionResolver.matchPerson(name, snapshot.people)
+            return if (matched.size == 1) {
+                StructuredReply(
+                    "Okay, let me check ${matched.first().name}'s number.",
+                    CompanionIntent.CALL_PERSON,
+                    parameters = mapOf("personName" to matched.first().name),
+                    requiresConfirmation = true,
+                    source = ReplySource.OFFLINE_FALLBACK
+                )
+            } else {
+                StructuredReply(
+                    "Okay, let me see who you would like to call.",
+                    CompanionIntent.CALL_PERSON,
+                    requiresConfirmation = true,
+                    source = ReplySource.OFFLINE_FALLBACK
+                )
+            }
+        }
+        if (hasAny(text, "whatsapp", "video call", "facetime")) {
+            return StructuredReply(
+                "I can show you the phone steps. Would you like to open Phone Help?",
+                CompanionIntent.OPEN_PHONE_HELP,
+                requiresConfirmation = true,
+                source = ReplySource.OFFLINE_FALLBACK
+            )
+        }
         if (hasAny(text, "game", "play", "puzzle")) {
             return StructuredReply(
                 "Would you like to open Play Games?",
@@ -81,7 +151,7 @@ object Companion {
                 source = ReplySource.OFFLINE_FALLBACK
             )
         }
-        if (hasAny(text, "call", "phone", "message", "whatsapp")) {
+        if (hasAny(text, "phone help", "how do i call", "how to call", "show me how to call", "help me call", "help me use the phone", "how to use the phone", "how do i use the phone", "how to use my phone", "how do i use my phone")) {
             return StructuredReply(
                 "I can show you the phone steps. Would you like to open Phone Help?",
                 CompanionIntent.OPEN_PHONE_HELP,
@@ -95,6 +165,21 @@ object Companion {
             return StructuredReply(
                 "${namedPerson.name} is your ${namedPerson.relation}. ${namedPerson.note} Would you like to look at your family?",
                 CompanionIntent.OPEN_FAMILY,
+                parameters = mapOf("personName" to namedPerson.name),
+                requiresConfirmation = true,
+                source = ReplySource.OFFLINE_FALLBACK
+            )
+        }
+
+        val relatedPerson = snapshot.people.firstOrNull { person ->
+            val relation = person.relation.lowercase(Locale.ROOT)
+            relation.split(" ").any { it.length > 3 && text.contains(it) }
+        }
+        if (relatedPerson != null) {
+            return StructuredReply(
+                "${relatedPerson.name} is your ${relatedPerson.relation}. ${relatedPerson.note} Would you like to see ${relatedPerson.name}'s profile?",
+                CompanionIntent.OPEN_FAMILY,
+                parameters = mapOf("personName" to relatedPerson.name),
                 requiresConfirmation = true,
                 source = ReplySource.OFFLINE_FALLBACK
             )

@@ -25,9 +25,15 @@ class ConversationController(
         private set
     var lastError by mutableStateOf<String?>(null)
         private set
-    var onlineConsent by mutableStateOf(false)
+    var onlineConsent by mutableStateOf(
+        inferenceClient.isConfigured && store.getProfile("online_ai_enabled") != "false"
+    )
         private set
     var pendingRoute by mutableStateOf<String?>(null)
+        private set
+    var pendingSmartphoneAction by mutableStateOf<SmartphoneAction?>(null)
+        private set
+    var pendingClarification by mutableStateOf<SmartphoneResolution.Ambiguous?>(null)
         private set
     var awaitingStory by mutableStateOf(false)
         private set
@@ -45,6 +51,7 @@ class ConversationController(
 
     fun updateOnlineConsent(enabled: Boolean) {
         onlineConsent = enabled && onlineConfigured
+        store.setProfile("online_ai_enabled", onlineConsent.toString())
         lastError = null
     }
 
@@ -58,6 +65,18 @@ class ConversationController(
 
         lastError = null
         pendingRoute = null
+        val clarification = pendingClarification
+        if (clarification != null) {
+            pendingClarification = null
+            // The previous assistant message asked which saved person the user meant.
+            val clarified = SmartphoneActionResolver.matchPerson(input, clarification.options)
+            if (clarified.size == 1) {
+                messages += ChatMessage(ChatRole.USER, input)
+                val resolution = SmartphoneActionResolver.resolveCall(clarified.first().name, store.people())
+                applySmartphoneResolution(resolution)
+                return true
+            }
+        }
         messages += ChatMessage(ChatRole.USER, input)
 
         if (awaitingStory) {
@@ -88,6 +107,7 @@ class ConversationController(
                             InferenceRequest(input, snapshot.language, history, context)
                         )
                     } catch (error: InferenceException) {
+                        MemoryKakiAiLog.warn("Online inference fallback code=${error.code} retryable=${error.retryable}", error)
                         lastError = error.userMessage
                         val fallback = Companion.reply(input, snapshot, context)
                         fallback.copy(
@@ -99,9 +119,11 @@ class ConversationController(
                     Companion.reply(input, snapshot, context)
                 }
                 applyResponse(response)
+                resolveSmartphoneAction(response, snapshot.people)
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (_: Exception) {
+                MemoryKakiAiLog.error("Unexpected conversation failure; using deterministic fallback")
                 lastError = "Something went wrong. I will stay in offline mode."
                 val fallback = withContext(Dispatchers.IO) {
                     val fresh = store.personalSnapshot()
@@ -132,6 +154,8 @@ class ConversationController(
         activeJob?.cancel()
         activeJob = null
         pendingRoute = null
+        pendingSmartphoneAction = null
+        pendingClarification = null
         awaitingStory = false
         pendingStory = null
         hasEnded = true
@@ -148,6 +172,8 @@ class ConversationController(
         activeJob = null
         messages.clear()
         pendingRoute = null
+        pendingSmartphoneAction = null
+        pendingClarification = null
         awaitingStory = false
         pendingStory = null
         lastError = null
@@ -190,7 +216,7 @@ class ConversationController(
         messages += ChatMessage(ChatRole.ASSISTANT, "Okay, I did not save it.", ReplySource.LOCAL)
     }
 
-    data class PendingActionResult(val handled: Boolean, val route: String? = null)
+    data class PendingActionResult(val handled: Boolean, val route: String? = null, val action: SmartphoneAction? = null)
 
     /** Handles short spoken/touch confirmations without sending a second model request. */
     fun respondToPendingAction(rawInput: String, scope: CoroutineScope): PendingActionResult {
@@ -205,6 +231,16 @@ class ConversationController(
         if (!yes && !no) return PendingActionResult(false)
 
         messages += ChatMessage(ChatRole.USER, rawInput.trim())
+        val action = pendingSmartphoneAction
+        if (action != null) {
+            return if (yes) {
+                messages += ChatMessage(ChatRole.ASSISTANT, "Okay, opening it now.", ReplySource.LOCAL)
+                PendingActionResult(true, action = takeSmartphoneAction())
+            } else {
+                declineSmartphoneAction()
+                PendingActionResult(true)
+            }
+        }
         pendingRoute?.let { route ->
             return if (yes) {
                 pendingRoute = null
@@ -220,6 +256,72 @@ class ConversationController(
             return PendingActionResult(true)
         }
         return PendingActionResult(false)
+    }
+
+    /**
+     * Phase 7: after an online or offline reply, resolve any requested smartphone action
+     * against the user's actual saved data. Missing or ambiguous requests are explained
+     * rather than guessed; valid actions always require explicit confirmation.
+     */
+    private fun resolveSmartphoneAction(response: StructuredReply, people: List<Person>) {
+        when (response.intent) {
+            CompanionIntent.CALL_PERSON -> {
+                val name = response.parameters["personName"]
+                    ?: response.parameters["person"]
+                applySmartphoneResolution(SmartphoneActionResolver.resolveCall(name, people))
+            }
+            CompanionIntent.OPEN_APP -> {
+                val entry = AppCatalog.resolve(response.parameters["app"] ?: response.parameters["appName"])
+                if (entry == null) {
+                    messages += ChatMessage(
+                        ChatRole.ASSISTANT,
+                        "I cannot open that app from here. I can open the phone, messages, WhatsApp, the camera, your photos, YouTube, music, the clock, or the weather. Which one would you like?",
+                        ReplySource.LOCAL
+                    )
+                } else {
+                    pendingSmartphoneAction = SmartphoneAction.OpenApp(entry)
+                    messages += ChatMessage(
+                        ChatRole.ASSISTANT,
+                        entry.confirmQuestion,
+                        ReplySource.LOCAL
+                    )
+                }
+            }
+            else -> Unit
+        }
+    }
+
+    /** Applies a resolved call request: ask for confirmation, or explain what is missing. */
+    private fun applySmartphoneResolution(resolution: SmartphoneResolution) {
+        when (resolution) {
+            is SmartphoneResolution.Ready -> {
+                pendingSmartphoneAction = resolution.action
+                messages += ChatMessage(ChatRole.ASSISTANT, resolution.explanation, ReplySource.LOCAL)
+            }
+            is SmartphoneResolution.Ambiguous -> {
+                pendingClarification = resolution
+                messages += ChatMessage(ChatRole.ASSISTANT, resolution.question, ReplySource.LOCAL)
+            }
+            is SmartphoneResolution.NotAvailable ->
+                messages += ChatMessage(ChatRole.ASSISTANT, resolution.message, ReplySource.LOCAL)
+        }
+    }
+
+    /** Consumes the confirmed smartphone action exactly once (duplicate prevention). */
+    fun takeSmartphoneAction(): SmartphoneAction? {
+        val action = pendingSmartphoneAction ?: return null
+        pendingSmartphoneAction = null
+        return action
+    }
+
+    fun declineSmartphoneAction() {
+        pendingSmartphoneAction = null
+        messages += ChatMessage(ChatRole.ASSISTANT, "Okay, I will not do that.", ReplySource.LOCAL)
+    }
+
+    /** Reports the outcome of a confirmed action after the UI attempted to execute it. */
+    fun reportActionExecution(message: String) {
+        messages += ChatMessage(ChatRole.ASSISTANT, message, ReplySource.LOCAL)
     }
 
     private fun applyResponse(response: StructuredReply) {

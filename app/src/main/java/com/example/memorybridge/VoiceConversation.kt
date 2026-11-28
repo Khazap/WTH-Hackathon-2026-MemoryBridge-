@@ -2,6 +2,9 @@ package com.example.memorybridge
 
 import android.content.Context
 import android.content.Intent
+import android.media.AudioAttributes
+import android.media.AudioFocusRequest
+import android.media.AudioManager
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
@@ -10,6 +13,7 @@ import android.speech.RecognizerIntent
 import android.speech.SpeechRecognizer
 import android.speech.tts.TextToSpeech
 import android.speech.tts.UtteranceProgressListener
+import android.os.Bundle as AndroidBundle
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.remember
@@ -32,6 +36,7 @@ class VoiceInputController internal constructor(
     private val error: (String) -> Unit,
     private val finished: () -> Unit
 ) {
+    private var active = false
     init {
         recognizer.setRecognitionListener(object : RecognitionListener {
             override fun onReadyForSpeech(params: Bundle?) = Unit
@@ -42,6 +47,7 @@ class VoiceInputController internal constructor(
             override fun onEvent(eventType: Int, params: Bundle?) = Unit
             override fun onPartialResults(partialResults: Bundle?) = Unit
             override fun onResults(results: Bundle?) {
+                active = false
                 val text = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
                     ?.firstOrNull()?.trim().orEmpty()
                 finished()
@@ -50,6 +56,7 @@ class VoiceInputController internal constructor(
             }
 
             override fun onError(code: Int) {
+                active = false
                 finished()
                 val message = when (code) {
                     SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS -> "Microphone permission is needed for voice input."
@@ -66,19 +73,30 @@ class VoiceInputController internal constructor(
     }
 
     fun start() {
-        recognizer.cancel()
-        recognizer.startListening(Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
+        if (active) return
+        active = true
+        try {
+            recognizer.startListening(Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
             putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
             putExtra(RecognizerIntent.EXTRA_LANGUAGE, speechLocale(language).toLanguageTag())
             putExtra(RecognizerIntent.EXTRA_LANGUAGE_PREFERENCE, speechLocale(language).toLanguageTag())
             putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 3)
             putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, false)
+            putExtra(RecognizerIntent.EXTRA_CALLING_PACKAGE, "com.example.memorybridge")
+            putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, false)
+            putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_MINIMUM_LENGTH_MILLIS, 1_000L)
+            putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, 1_100L)
+            putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS, 700L)
             putExtra(RecognizerIntent.EXTRA_PROMPT, "Speak one message")
         })
+        } catch (_: Exception) {
+            active = false
+            error("Speech recognition could not start. Please try again or type instead.")
+        }
     }
 
-    fun stop() = recognizer.stopListening()
-    fun cancel() = recognizer.cancel()
+    fun stop() { recognizer.stopListening() }
+    fun cancel() { active = false; recognizer.cancel() }
     fun destroy() = recognizer.destroy()
 }
 
@@ -110,6 +128,15 @@ class SpeechOutputController internal constructor(context: Context, language: St
     var onStart: () -> Unit = {}
     var onDone: () -> Unit = {}
     var onError: (String) -> Unit = {}
+    private val audioManager = context.getSystemService(AudioManager::class.java)
+    private val speechAttributes = AudioAttributes.Builder()
+        .setUsage(AudioAttributes.USAGE_ASSISTANCE_NAVIGATION_GUIDANCE)
+        .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
+        .build()
+    private val focusRequest = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK)
+        .setAudioAttributes(speechAttributes)
+        .setOnAudioFocusChangeListener { }
+        .build()
 
     private val tts = TextToSpeech(context.applicationContext) { status ->
         ready = status == TextToSpeech.SUCCESS
@@ -117,15 +144,21 @@ class SpeechOutputController internal constructor(context: Context, language: St
     }
 
     init {
+        tts.setAudioAttributes(speechAttributes)
+        // Slightly slower speech makes words clearer without sounding unnaturally slow.
+        tts.setSpeechRate(0.88f)
+        tts.setPitch(1.0f)
         tts.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
             override fun onStart(utteranceId: String?) {
                 main.post { this@SpeechOutputController.onStart() }
             }
             override fun onDone(utteranceId: String?) {
+                audioManager.abandonAudioFocusRequest(focusRequest)
                 main.post { this@SpeechOutputController.onDone() }
             }
             @Deprecated("Deprecated by Android")
             override fun onError(utteranceId: String?) {
+                audioManager.abandonAudioFocusRequest(focusRequest)
                 main.post {
                     this@SpeechOutputController.onError("Spoken response is unavailable. The reply remains on screen.")
                 }
@@ -136,6 +169,10 @@ class SpeechOutputController internal constructor(context: Context, language: St
     private fun ttsLanguage(language: String) {
         val locale = speechLocale(language)
         val result = tts.setLanguage(locale)
+        tts.voices
+            ?.filter { it.locale.language == locale.language && !it.isNetworkConnectionRequired }
+            ?.maxByOrNull { it.quality }
+            ?.let { tts.voice = it }
         if (result == TextToSpeech.LANG_MISSING_DATA || result == TextToSpeech.LANG_NOT_SUPPORTED) {
             main.post { onError("The selected spoken language is not installed. The reply remains on screen.") }
         }
@@ -143,11 +180,16 @@ class SpeechOutputController internal constructor(context: Context, language: St
 
     fun speak(text: String) {
         if (!ready || text.isBlank()) return
-        tts.speak(text, TextToSpeech.QUEUE_FLUSH, null, "memorykaki-${UUID.randomUUID()}")
+        audioManager.requestAudioFocus(focusRequest)
+        val params = AndroidBundle().apply {
+            putFloat(TextToSpeech.Engine.KEY_PARAM_VOLUME, 1.0f)
+        }
+        tts.speak(text, TextToSpeech.QUEUE_FLUSH, params, "memorykaki-${UUID.randomUUID()}")
     }
 
     fun stop() {
         tts.stop()
+        audioManager.abandonAudioFocusRequest(focusRequest)
         onDone()
     }
 

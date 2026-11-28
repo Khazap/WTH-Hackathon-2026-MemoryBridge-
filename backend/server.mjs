@@ -14,6 +14,7 @@ loadLocalEnv();
 const config = providerConfig();
 const host = process.env.HOST || "127.0.0.1";
 const port = Number(process.env.PORT || 8787);
+const providerHost = safeProviderHost(config.endpoint);
 
 const server = createServer(async (request, response) => {
   const requestId = crypto.randomUUID();
@@ -33,6 +34,7 @@ const server = createServer(async (request, response) => {
 
   try {
     const clientInput = validateClientRequest(await readJson(request));
+    const startedAt = Date.now();
     const controller = new AbortController();
     const timeout = setTimeout(() => controller.abort(), config.timeoutMs);
     let providerResponse;
@@ -52,7 +54,8 @@ const server = createServer(async (request, response) => {
 
     if (!providerResponse.ok) {
       const status = providerResponse.status === 429 ? 429 : 502;
-      console.warn(`[${requestId}] provider request failed with status ${providerResponse.status}`);
+      const durationMs = Date.now() - startedAt;
+      console.warn(`[MemoryKakiAI][${requestId}] provider=${providerHost} model=${config.model} status=${providerResponse.status} durationMs=${durationMs}`);
       return send(response, status, {
         error: {
           code: providerResponse.status === 429 ? "rate_limited" : "provider_unavailable",
@@ -63,22 +66,27 @@ const server = createServer(async (request, response) => {
 
     const providerJson = await providerResponse.json();
     const normalized = normalizeStructuredReply(extractProviderContent(providerJson));
-    console.info(`[${requestId}] chat completed`);
+    console.info(`[MemoryKakiAI][${requestId}] provider=${providerHost} model=${config.model} status=200 durationMs=${Date.now() - startedAt}`);
     return send(response, 200, normalized);
   } catch (error) {
     const aborted = error?.name === "AbortError";
     const clientError = error instanceof SyntaxError || /required|JSON object|too large/i.test(error?.message || "");
     const status = aborted ? 504 : clientError ? 400 : 502;
     const code = aborted ? "provider_timeout" : clientError ? "invalid_request" : "invalid_provider_response";
-    console.warn(`[${requestId}] ${code}`);
+    console.warn(`[MemoryKakiAI][${requestId}] provider=${providerHost} model=${config.model} status=${status} code=${code}`);
+    if (error?.stack) console.warn(`[MemoryKakiAI][${requestId}] stack=${String(error.stack).slice(0, 2000)}`);
     return send(response, status, { error: { code, message: safeErrorMessage(code) } });
   }
 });
 
 server.listen(port, host, () => {
   console.log(`MemoryBridge proxy listening on http://${host}:${port}`);
-  console.log(`Provider configured: ${isProviderConfigured(config)}`);
+  console.log(`[MemoryKakiAI] provider=${providerHost || "not_configured"} model=${config.model || "not_configured"} configured=${isProviderConfigured(config)}`);
 });
+
+function safeProviderHost(endpoint) {
+  try { return new URL(endpoint).host; } catch { return "invalid_endpoint"; }
+}
 
 function setJsonHeaders(response, requestId) {
   response.setHeader("Content-Type", "application/json; charset=utf-8");

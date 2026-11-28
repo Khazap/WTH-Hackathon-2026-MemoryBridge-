@@ -35,4 +35,16 @@ class IntentDispatcherTest {
         )
         assertEquals(Routes.REMINISCENCE, result.route)
     }
+
+    @Test
+    fun familyPersonParameterTargetsOnlyTheSavedProfile() {
+        val result = ConversationalIntentDispatcher.dispatch(
+            StructuredReply(
+                "Would you like to see Xiao Hui?",
+                CompanionIntent.OPEN_FAMILY,
+                mapOf("personName" to "Xiao Hui")
+            )
+        )
+        assertEquals("${Routes.FAMILY}:Xiao%20Hui", result.route)
+    }
 }

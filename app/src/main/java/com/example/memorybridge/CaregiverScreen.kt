@@ -81,14 +81,14 @@ fun CaregiverScreen(store: Store, onBack: () -> Unit) {
 
     ScreenScaffold("Caregiver Mode", onBack) {
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            listOf("Profile", "Memories", "Family", "Activity").forEach { name ->
+            listOf("Profile", "Memories", "Family", "Reminders", "Activity").forEach { name ->
                 if (tab == name) {
                     FilledTonalButton(onClick = { tab = name }, modifier = Modifier.weight(1f)) {
-                        Text(name, fontSize = 16.sp)
+                        Text(name, fontSize = 15.sp)
                     }
                 } else {
                     OutlinedButton(onClick = { tab = name }, modifier = Modifier.weight(1f)) {
-                        Text(name, fontSize = 16.sp)
+                        Text(name, fontSize = 15.sp)
                     }
                 }
             }
@@ -96,6 +96,7 @@ fun CaregiverScreen(store: Store, onBack: () -> Unit) {
         when (tab) {
             "Profile" -> ProfileTab(store)
             "Memories" -> MemoriesTab(store, tick) { tick++ }
+            "Reminders" -> RemindersTab(store, tick) { tick++ }
             "Activity" -> ActivityTab(store)
             else -> FamilyTab(store, tick) { tick++ }
         }
@@ -111,6 +112,7 @@ private fun ProfileTab(store: Store) {
     var saved by remember { mutableStateOf(false) }
     var invitations by remember { mutableStateOf(store.getProfile("invitations_enabled") == "true") }
     var petEnabled by remember { mutableStateOf(store.getProfile("pet_enabled") == "true") }
+    var onlineAiEnabled by remember { mutableStateOf(store.getProfile("online_ai_enabled") != "false") }
     var greetingHour by remember { mutableStateOf(store.getProfile("greeting_hour") ?: "10") }
     var quietStart by remember { mutableStateOf(store.getProfile("quiet_start") ?: "21") }
     var quietEnd by remember { mutableStateOf(store.getProfile("quiet_end") ?: "8") }
@@ -139,6 +141,13 @@ private fun ProfileTab(store: Store) {
         }
     }
     Text("Singapore Hokkien is not supported yet.", fontSize = 16.sp)
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+        Column(Modifier.weight(1f)) {
+            Text("Online conversational AI", fontSize = 18.sp)
+            Text("When enabled, bounded relevant profile, memory, and family text may be sent to the configured proxy. Photos and recordings are never sent.", fontSize = 14.sp)
+        }
+        Switch(checked = onlineAiEnabled, onCheckedChange = { onlineAiEnabled = it; saved = false })
+    }
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
         Column(Modifier.weight(1f)) {
             Text("Floating companion", fontSize = 18.sp)
@@ -175,6 +184,7 @@ private fun ProfileTab(store: Store) {
             store.setProfile("name", name.trim())
             store.setProfile("occupation", job.trim())
             store.setProfile("language", language)
+            store.setProfile("online_ai_enabled", onlineAiEnabled.toString())
             store.setProfile("invitations_enabled", invitations.toString())
             store.setProfile("pet_enabled", petEnabled.toString())
             store.setProfile("greeting_hour", (greetingHour.toIntOrNull() ?: 10).coerceIn(0, 23).toString())
@@ -281,6 +291,7 @@ private fun FamilyTab(store: Store, tick: Int, changed: () -> Unit) {
     var name by remember { mutableStateOf("") }
     var relation by remember { mutableStateOf("") }
     var note by remember { mutableStateOf("") }
+    var phone by remember { mutableStateOf("") }
     var photoUri by remember { mutableStateOf<String?>(null) }
     var editingId by remember { mutableStateOf<Long?>(null) }
     val photoPicker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
@@ -300,6 +311,12 @@ private fun FamilyTab(store: Store, tick: Int, changed: () -> Unit) {
         value = note, onValueChange = { note = it },
         label = { Text("A short note") }, modifier = Modifier.fillMaxWidth()
     )
+    OutlinedTextField(
+        value = phone, onValueChange = { phone = it },
+        label = { Text("Phone number (optional; lets MemoryKaki open the dialler)") },
+        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
+        modifier = Modifier.fillMaxWidth()
+    )
     LocalPhoto(photoUri, "Selected family photo")
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         OutlinedButton(
@@ -312,16 +329,17 @@ private fun FamilyTab(store: Store, tick: Int, changed: () -> Unit) {
         onClick = {
             if (name.isNotBlank() && relation.isNotBlank()) {
                 val id = editingId
-                if (id == null) store.addPerson(name.trim(), relation.trim(), note.trim(), photoUri)
-                else store.updatePerson(id, name.trim(), relation.trim(), note.trim(), photoUri)
-                name = ""; relation = ""; note = ""; photoUri = null; editingId = null
+                val digits = phone.trim().takeIf { it.isNotBlank() }
+                if (id == null) store.addPerson(name.trim(), relation.trim(), note.trim(), photoUri, digits)
+                else store.updatePerson(id, name.trim(), relation.trim(), note.trim(), photoUri, digits)
+                name = ""; relation = ""; note = ""; phone = ""; photoUri = null; editingId = null
                 changed()
             }
         },
         modifier = Modifier.fillMaxWidth().height(60.dp)
     ) { Text(if (editingId == null) "Add family member" else "Save family changes", fontSize = 20.sp) }
     if (editingId != null) OutlinedButton(onClick = {
-        editingId = null; name = ""; relation = ""; note = ""; photoUri = null
+        editingId = null; name = ""; relation = ""; note = ""; phone = ""; photoUri = null
     }, Modifier.fillMaxWidth()) { Text("Cancel editing") }
 
     Text("Family (${people.size})", fontSize = 22.sp, fontWeight = FontWeight.Bold)
@@ -331,11 +349,86 @@ private fun FamilyTab(store: Store, tick: Int, changed: () -> Unit) {
                 Text("${p.name} (${p.relation})", fontSize = 18.sp, fontWeight = FontWeight.Bold)
                 LocalPhoto(p.photoUri, "Photo of ${p.name}")
                 if (p.note.isNotBlank()) Text(p.note, fontSize = 16.sp)
+                if (!p.phone.isNullOrBlank()) Text("📞 ${p.phone}", fontSize = 16.sp)
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     OutlinedButton(onClick = {
-                        editingId = p.id; name = p.name; relation = p.relation; note = p.note; photoUri = p.photoUri
+                        editingId = p.id; name = p.name; relation = p.relation
+                        note = p.note; photoUri = p.photoUri; phone = p.phone.orEmpty()
                     }) { Text("Edit") }
                     OutlinedButton(onClick = { store.deletePerson(p.id); if (editingId == p.id) editingId = null; changed() }) { Text("Delete") }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun RemindersTab(store: Store, tick: Int, changed: () -> Unit) {
+    val items = remember(tick) { store.reminders() }
+    var kind by remember { mutableStateOf(REMINDER_KINDS.first()) }
+    var title by remember { mutableStateOf("") }
+    var detail by remember { mutableStateOf("") }
+    var dateTime by remember { mutableStateOf("") }
+    var editingId by remember { mutableStateOf<Long?>(null) }
+
+    Text("Add a reminder, routine or appointment", fontSize = 22.sp, fontWeight = FontWeight.Bold)
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        listOf("Routine" to "routine", "Reminder" to "reminder", "Appointment" to "appointment").forEach { (label, value) ->
+            if (kind == value) {
+                FilledTonalButton(onClick = { kind = value }, modifier = Modifier.weight(1f)) {
+                    Text(label, fontSize = 16.sp)
+                }
+            } else {
+                OutlinedButton(onClick = { kind = value }, modifier = Modifier.weight(1f)) {
+                    Text(label, fontSize = 16.sp)
+                }
+            }
+        }
+    }
+    OutlinedTextField(
+        value = title, onValueChange = { title = it },
+        label = { Text("Title (e.g. Morning walk)") }, modifier = Modifier.fillMaxWidth()
+    )
+    OutlinedTextField(
+        value = detail, onValueChange = { detail = it },
+        label = { Text("What happens") }, modifier = Modifier.fillMaxWidth()
+    )
+    OutlinedTextField(
+        value = dateTime, onValueChange = { dateTime = it },
+        label = { Text("When (e.g. every morning 9am, or a date)") }, modifier = Modifier.fillMaxWidth()
+    )
+    Button(
+        onClick = {
+            if (title.isNotBlank()) {
+                val id = editingId
+                val whenText = dateTime.trim().takeIf { it.isNotBlank() }
+                if (id == null) store.addReminder(kind, title.trim(), detail.trim(), whenText)
+                else store.updateReminder(id, kind, title.trim(), detail.trim(), whenText)
+                title = ""; detail = ""; dateTime = ""; editingId = null
+                changed()
+            }
+        },
+        modifier = Modifier.fillMaxWidth().height(60.dp)
+    ) { Text(if (editingId == null) "Add" else "Save changes", fontSize = 20.sp) }
+    if (editingId != null) OutlinedButton(onClick = {
+        editingId = null; title = ""; detail = ""; dateTime = ""
+    }, Modifier.fillMaxWidth()) { Text("Cancel editing") }
+
+    Text("Reminders and appointments (${items.size})", fontSize = 22.sp, fontWeight = FontWeight.Bold)
+    if (items.isEmpty()) {
+        Text("Nothing yet. The elderly user will see these in My Reminders.", fontSize = 16.sp)
+    }
+    items.forEach { r ->
+        Card(Modifier.fillMaxWidth()) {
+            Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text("${r.kind.replaceFirstChar { it.uppercase() }}: ${r.title}", fontSize = 18.sp, fontWeight = FontWeight.Bold)
+                if (r.detail.isNotBlank()) Text(r.detail, fontSize = 16.sp)
+                r.dateTime?.let { Text(it, fontSize = 15.sp) }
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedButton(onClick = {
+                        editingId = r.id; kind = r.kind; title = r.title; detail = r.detail; dateTime = r.dateTime.orEmpty()
+                    }) { Text("Edit") }
+                    OutlinedButton(onClick = { store.deleteReminder(r.id); if (editingId == r.id) editingId = null; changed() }) { Text("Delete") }
                 }
             }
         }

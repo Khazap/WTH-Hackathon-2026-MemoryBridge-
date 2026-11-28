@@ -93,6 +93,10 @@ fun HawkerGame() {
     var chosen by remember(round) { mutableStateOf(setOf<String>()) }
     var result by remember(round) { mutableStateOf<String?>(null) }
 
+    GentlePanel {
+        Text("Mr Tan's Hawker Stall", fontSize = 26.sp, color = MemoryKakiColors.Teal)
+        Text("A familiar stall with warm kopi, kaya toast, and favourite meals.", fontSize = 17.sp)
+    }
     if (seeing) {
         BigText("A customer says:")
         BigText("\"I would like ${order[0].substringAfter(' ')} and ${order[1].substringAfter(' ')}, please.\"")

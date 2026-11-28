@@ -11,6 +11,9 @@ enum class CompanionIntent {
     START_STORYTELLING,
     SUGGEST_ACTIVITY,
     RETURN_TO_CONVERSATION,
+    CALL_PERSON,
+    OPEN_APP,
+    VIEW_REMINDERS,
     STOP;
 
     companion object {

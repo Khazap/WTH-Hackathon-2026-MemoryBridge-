@@ -8,6 +8,7 @@ import android.app.Service
 import android.content.Context
 import android.content.Intent
 import android.graphics.PixelFormat
+import android.graphics.drawable.GradientDrawable
 import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
@@ -15,13 +16,16 @@ import android.provider.Settings
 import android.view.Gravity
 import android.view.WindowManager
 import android.widget.LinearLayout
+import android.widget.ImageView
 import android.widget.TextView
+import android.view.View
 
 /** Predictable, opt-in floating companion. It never starts the microphone automatically. */
 class PetService : Service() {
     private lateinit var windowManager: WindowManager
     private var root: LinearLayout? = null
     private lateinit var bubble: TextView
+    private val mainHandler = Handler(Looper.getMainLooper())
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -68,17 +72,22 @@ class PetService : Service() {
         }
 
         bubble = TextView(this).apply {
-            text = ProactiveCompanion.invitation(Store(this@PetService))
+            text = ""
             textSize = 16f
-            setTextColor(0xFF222222.toInt())
-            setBackgroundColor(0xFFFFF3C4.toInt())
+            setTextColor(0xFFFFFFFF.toInt())
+            background = GradientDrawable().apply {
+                setColor(0xFF006B68.toInt())
+                cornerRadius = 28f
+            }
             setPadding(20, 12, 20, 12)
-            maxWidth = 520
+            maxWidth = 480
+            visibility = View.GONE
         }
-        val cat = TextView(this).apply {
-            text = "🐱"
-            textSize = 56f
-            gravity = Gravity.CENTER
+        val otter = ImageView(this).apply {
+            setImageResource(R.drawable.memorykaki_otter)
+            contentDescription = "MemoryKaki otter companion"
+            adjustViewBounds = true
+            layoutParams = LinearLayout.LayoutParams(220, 220)
         }
         root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -87,14 +96,19 @@ class PetService : Service() {
             isClickable = true
             isFocusable = true
             addView(bubble)
-            addView(cat)
+            addView(otter)
             setOnClickListener { CompanionActivation.open(this@PetService, ActivationSource.PET) }
         }
         windowManager.addView(root, params)
     }
 
     private fun say(text: String) {
-        if (::bubble.isInitialized) bubble.text = text.take(140)
+        if (::bubble.isInitialized) {
+            bubble.text = text.take(140)
+            bubble.visibility = View.VISIBLE
+            mainHandler.removeCallbacksAndMessages(null)
+            mainHandler.postDelayed({ if (::bubble.isInitialized) bubble.visibility = View.GONE }, 6_000)
+        }
     }
 
     override fun onDestroy() {
@@ -103,6 +117,7 @@ class PetService : Service() {
         } catch (_: Exception) {
         }
         root = null
+        mainHandler.removeCallbacksAndMessages(null)
         running = false
         active = null
         super.onDestroy()
@@ -115,7 +130,7 @@ class PetService : Service() {
 
         fun showInvitation(text: String): Boolean {
             val service = active ?: return false
-            Handler(Looper.getMainLooper()).post { service.say(text) }
+            service.mainHandler.post { service.say(text) }
             return true
         }
     }

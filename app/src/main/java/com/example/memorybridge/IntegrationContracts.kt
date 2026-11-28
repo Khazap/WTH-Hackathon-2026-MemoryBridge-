@@ -41,9 +41,13 @@ object ConversationalIntentDispatcher {
             CompanionIntent.OPEN_GAMES -> Routes.GAMES
             CompanionIntent.OPEN_HAWKER_GAME -> Routes.HAWKER
             CompanionIntent.OPEN_REMINISCENCE -> SensoryReminiscenceContract.route
-            CompanionIntent.OPEN_FAMILY -> Routes.FAMILY
+            CompanionIntent.OPEN_FAMILY -> {
+                val name = reply.parameters["personName"]?.trim()?.takeIf { it.isNotBlank() && it.length <= 80 }
+                if (name == null) Routes.FAMILY else "${Routes.FAMILY}:${encodeRouteParameter(name)}"
+            }
             CompanionIntent.OPEN_MEMORIES -> Routes.MEMORIES
             CompanionIntent.OPEN_PHONE_HELP -> Routes.PHONE_HELP
+            CompanionIntent.VIEW_REMINDERS -> Routes.REMINDERS
             CompanionIntent.SUGGEST_ACTIVITY -> routeForSuggestion(reply.parameters)
             else -> null
         }
@@ -60,6 +64,9 @@ object ConversationalIntentDispatcher {
         "phone", "phone_help" -> Routes.PHONE_HELP
         else -> Routes.GAMES
     }
+
+    private fun encodeRouteParameter(value: String): String =
+        java.net.URLEncoder.encode(value, Charsets.UTF_8.name()).replace("+", "%20")
 }
 
 /** Raphael can call this route after recognising a gesture; recognition remains out of scope. */

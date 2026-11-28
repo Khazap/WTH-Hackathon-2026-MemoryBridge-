@@ -6,9 +6,36 @@ import android.database.sqlite.SQLiteDatabase
 import android.database.sqlite.SQLiteOpenHelper
 
 data class Memory(val id: Long, val category: String, val title: String, val story: String, val photoUri: String? = null)
-data class Person(val id: Long, val name: String, val relation: String, val note: String, val photoUri: String? = null)
+data class Person(
+    val id: Long,
+    val name: String,
+    val relation: String,
+    val note: String,
+    val photoUri: String? = null,
+    val phone: String? = null
+)
+
+/** Caregiver-managed daily item: routine, reminder, or appointment. No invented data. */
+data class Reminder(
+    val id: Long,
+    val kind: String,
+    val title: String,
+    val detail: String,
+    val dateTime: String? = null
+)
+
+/** Completed-activity record for caregiver visibility. Usage information only, never a clinical measure. */
+data class ActivityEvent(
+    val id: Long,
+    val activity: String,
+    val completedAt: Long,
+    val score: Int?,
+    val status: String,
+    val details: String?
+)
 
 val CATEGORIES = listOf("Childhood", "Working life", "Family", "Hobbies", "Stories")
+val REMINDER_KINDS = listOf("routine", "reminder", "appointment")
 
 /**
  * Local storage (SQLite on the device). Online AI receives bounded retrieved text only after
@@ -17,7 +44,7 @@ val CATEGORIES = listOf("Childhood", "Working life", "Family", "Hobbies", "Stori
  * The caregiver can edit or delete everything in Caregiver mode.
  */
 class Store(context: Context) :
-    SQLiteOpenHelper(context.applicationContext, "memorybridge.db", null, 2) {
+    SQLiteOpenHelper(context.applicationContext, "memorybridge.db", null, 3) {
 
     override fun onCreate(db: SQLiteDatabase) {
         db.execSQL("CREATE TABLE profile(k TEXT PRIMARY KEY, v TEXT NOT NULL)")
@@ -27,7 +54,16 @@ class Store(context: Context) :
         )
         db.execSQL(
             "CREATE TABLE person(id INTEGER PRIMARY KEY AUTOINCREMENT, " +
-                "name TEXT NOT NULL, relation TEXT NOT NULL, note TEXT NOT NULL, photo_uri TEXT)"
+                "name TEXT NOT NULL, relation TEXT NOT NULL, note TEXT NOT NULL, photo_uri TEXT, phone TEXT)"
+        )
+        db.execSQL(
+            "CREATE TABLE reminder(id INTEGER PRIMARY KEY AUTOINCREMENT, " +
+                "kind TEXT NOT NULL, title TEXT NOT NULL, detail TEXT NOT NULL, date_time TEXT)"
+        )
+        db.execSQL(
+            "CREATE TABLE activity_event(id INTEGER PRIMARY KEY AUTOINCREMENT, " +
+                "activity TEXT NOT NULL, completed_at INTEGER NOT NULL, score INTEGER, " +
+                "status TEXT NOT NULL, details TEXT)"
         )
         seed(db)
     }
@@ -36,6 +72,18 @@ class Store(context: Context) :
         if (oldVersion < 2) {
             db.execSQL("ALTER TABLE memory ADD COLUMN photo_uri TEXT")
             db.execSQL("ALTER TABLE person ADD COLUMN photo_uri TEXT")
+        }
+        if (oldVersion < 3) {
+            db.execSQL("ALTER TABLE person ADD COLUMN phone TEXT")
+            db.execSQL(
+                "CREATE TABLE IF NOT EXISTS reminder(id INTEGER PRIMARY KEY AUTOINCREMENT, " +
+                    "kind TEXT NOT NULL, title TEXT NOT NULL, detail TEXT NOT NULL, date_time TEXT)"
+            )
+            db.execSQL(
+                "CREATE TABLE IF NOT EXISTS activity_event(id INTEGER PRIMARY KEY AUTOINCREMENT, " +
+                    "activity TEXT NOT NULL, completed_at INTEGER NOT NULL, score INTEGER, " +
+                    "status TEXT NOT NULL, details TEXT)"
+            )
         }
     }
 
@@ -113,25 +161,93 @@ class Store(context: Context) :
 
     // ---- family ----
     fun people(): List<Person> =
-        readableDatabase.rawQuery("SELECT id,name,relation,note,photo_uri FROM person ORDER BY id", null).use { c ->
+        readableDatabase.rawQuery("SELECT id,name,relation,note,photo_uri,phone FROM person ORDER BY id", null).use { c ->
             val out = mutableListOf<Person>()
-            while (c.moveToNext()) out.add(Person(c.getLong(0), c.getString(1), c.getString(2), c.getString(3), c.getString(4)))
+            while (c.moveToNext()) out.add(
+                Person(c.getLong(0), c.getString(1), c.getString(2), c.getString(3), c.getString(4), c.getString(5))
+            )
             out
         }
 
-    fun addPerson(name: String, relation: String, note: String, photoUri: String? = null) {
+    fun addPerson(name: String, relation: String, note: String, photoUri: String? = null, phone: String? = null) {
         writableDatabase.insert("person", null, ContentValues().apply {
-            put("name", name); put("relation", relation); put("note", note); put("photo_uri", photoUri)
+            put("name", name); put("relation", relation); put("note", note); put("photo_uri", photoUri); put("phone", phone)
         })
     }
 
-    fun updatePerson(id: Long, name: String, relation: String, note: String, photoUri: String?) {
-        writableDatabase.update("person", ContentValues().apply {
-            put("name", name); put("relation", relation); put("note", note); put("photo_uri", photoUri)
-        }, "id=?", arrayOf(id.toString()))
+    fun updatePerson(
+        id: Long,
+        name: String,
+        relation: String,
+        note: String,
+        photoUri: String?,
+        phone: String? = null
+    ) {
+        writableDatabase.update(
+            "person", ContentValues().apply {
+                put("name", name); put("relation", relation); put("note", note)
+                put("photo_uri", photoUri); put("phone", phone)
+            }, "id=?", arrayOf(id.toString())
+        )
     }
 
     fun deletePerson(id: Long) {
         writableDatabase.delete("person", "id=?", arrayOf(id.toString()))
     }
+
+    // ---- reminders, routines and appointments (caregiver-managed, never invented) ----
+    fun reminders(): List<Reminder> =
+        readableDatabase.rawQuery("SELECT id,kind,title,detail,date_time FROM reminder ORDER BY id", null).use { c ->
+            val out = mutableListOf<Reminder>()
+            while (c.moveToNext()) out.add(
+                Reminder(c.getLong(0), c.getString(1), c.getString(2), c.getString(3), c.getString(4))
+            )
+            out
+        }
+
+    fun addReminder(kind: String, title: String, detail: String, dateTime: String? = null): Long =
+        writableDatabase.insert(
+            "reminder", null,
+            ContentValues().apply {
+                put("kind", kind); put("title", title); put("detail", detail); put("date_time", dateTime)
+            }
+        )
+
+    fun updateReminder(id: Long, kind: String, title: String, detail: String, dateTime: String?) {
+        writableDatabase.update(
+            "reminder", ContentValues().apply {
+                put("kind", kind); put("title", title); put("detail", detail); put("date_time", dateTime)
+            }, "id=?", arrayOf(id.toString())
+        )
+    }
+
+    fun deleteReminder(id: Long) {
+        writableDatabase.delete("reminder", "id=?", arrayOf(id.toString()))
+    }
+
+    // ---- completed-activity history (usage record only, never a clinical measure) ----
+    fun recordActivity(activity: String, score: Int? = null, status: String = "completed", details: String? = null): Long =
+        writableDatabase.insert(
+            "activity_event", null,
+            ContentValues().apply {
+                put("activity", activity); put("completed_at", System.currentTimeMillis())
+                put("score", score); put("status", status); put("details", details)
+            }
+        )
+
+    fun activityEvents(): List<ActivityEvent> =
+        readableDatabase.rawQuery(
+            "SELECT id,activity,completed_at,score,status,details FROM activity_event ORDER BY completed_at DESC",
+            null
+        ).use { c ->
+            val out = mutableListOf<ActivityEvent>()
+            while (c.moveToNext()) out.add(
+                ActivityEvent(
+                    c.getLong(0), c.getString(1), c.getLong(2),
+                    if (c.isNull(3)) null else c.getInt(3),
+                    c.getString(4), c.getString(5)
+                )
+            )
+            out
+        }
 }

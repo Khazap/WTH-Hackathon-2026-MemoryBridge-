@@ -84,3 +84,38 @@ fun PhoneHelpScreen(store: Store, onBack: () -> Unit) {
         }
     }
 }
+
+// ---------------------------------------------------------------------------
+// Reminders, routines and appointments added by the caregiver. Read-only for
+// the elderly user; nothing here is invented by the app.
+// ---------------------------------------------------------------------------
+@Composable
+fun RemindersScreen(store: Store, onBack: () -> Unit) {
+    val speak = rememberSpeaker(store.getProfile("language") ?: "English")
+    val items by remember { mutableStateOf(store.reminders()) }
+
+    ScreenScaffold("My Reminders", onBack) {
+        if (items.isEmpty()) {
+            BigText("You have no reminders yet.")
+            Text(
+                "Your family can add reminders, routines and appointments for you in Caregiver mode.",
+                fontSize = 20.sp, lineHeight = 28.sp
+            )
+        } else {
+            items.forEach { item ->
+                val title = when (item.kind) {
+                    "routine" -> "🕰  ${item.title}"
+                    "appointment" -> "📅  ${item.title}"
+                    else -> "🔔  ${item.title}"
+                }
+                BigButton(title) { speak("${item.title}. ${item.detail}") }
+                if (item.detail.isNotBlank()) {
+                    Text(item.detail, fontSize = 20.sp, lineHeight = 28.sp)
+                }
+                item.dateTime?.takeIf { it.isNotBlank() }?.let {
+                    Text(it, fontSize = 17.sp, color = MemoryKakiColors.Coral)
+                }
+            }
+        }
+    }
+}

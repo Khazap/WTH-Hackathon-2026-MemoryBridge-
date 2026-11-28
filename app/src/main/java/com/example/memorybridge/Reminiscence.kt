@@ -62,9 +62,16 @@ fun ReminiscenceGame(store: Store) {
     var finished by remember(a.id) { mutableStateOf(false) }
 
     fun finish() {
-        if (!finished) { finished = true; progress = 1f; speak(a.done + " " + a.prompt) }
+        if (!finished) { finished = true; progress = 1f; playGentleCue(); speak(a.done + " " + a.prompt) }
     }
 
+    GentlePanel {
+        Text(
+            if (a.id == "kopi") "A quiet kopitiam morning" else if (a.id == "cook") "A familiar home kitchen" else "A gentle garden moment",
+            fontSize = 25.sp, color = MemoryKakiColors.Teal
+        )
+        Text(if (a.id == "kopi") "Pour slowly. Watch the cup fill with coffee." else "Move at your own pace. There is no wrong way.", fontSize = 18.sp)
+    }
     BigText(a.how)
     if (!finished) {
         Box(
@@ -100,7 +107,12 @@ fun ReminiscenceGame(store: Store) {
                 drawRect(Color(0xFF8D6E63), topLeft = Offset(0f, size.height * (1f - progress.coerceIn(0f, 1f))),
                     size = Size(size.width, size.height * progress.coerceIn(0f, 1f)))
             }
-            Text(a.emoji, fontSize = (60 + 40 * progress.coerceIn(0f, 1f)).sp)
+            if (a.id == "kopi") {
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    Text("🫖", fontSize = 58.sp)
+                    Text("☕", fontSize = (54 + 34 * progress.coerceIn(0f, 1f)).sp)
+                }
+            } else Text(a.emoji, fontSize = (60 + 40 * progress.coerceIn(0f, 1f)).sp)
         }
         BigText("${(progress.coerceIn(0f, 1f) * 100).toInt()}%")
         OutlinedButton(onClick = { finish() }, Modifier.fillMaxWidth().height(64.dp)) {
