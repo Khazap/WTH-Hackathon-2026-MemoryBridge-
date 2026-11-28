@@ -228,6 +228,9 @@ fun TalkScreen(
     val state = conversation.companionState
     val pendingQuestion = conversation.pendingRoute != null || conversation.pendingSmartphoneAction != null
     val lastAssistantIndex = conversation.messages.indexOfLast { it.role == ChatRole.ASSISTANT }
+    // C7: one personal, optional idea, shown only while the conversation is fresh.
+    val ideaForToday = remember { Suggestions.today(store) }
+    val showIdea = conversation.messages.size <= 1 && !conversation.hasEnded && state == CompanionState.IDLE
 
     Column(
         Modifier.fillMaxSize().background(MemoryKakiColors.WarmCream).padding(horizontal = 18.dp, vertical = 10.dp),
@@ -286,6 +289,22 @@ fun TalkScreen(
                             TextButton(onClick = { output.speak(message.text) }, contentPadding = PaddingValues(0.dp)) {
                                 Text("Read it again", fontSize = 17.sp, color = MemoryKakiColors.Teal)
                             }
+                        }
+                    }
+                }
+            }
+            if (showIdea) {
+                item {
+                    Column(
+                        Modifier.fillMaxWidth()
+                            .background(Color(0xFFFFEFD2), RoundedCornerShape(20.dp))
+                            .padding(horizontal = 16.dp, vertical = 14.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Text("An idea for today", fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = Color(0xFF6B4A00))
+                        Text(ideaForToday, fontSize = 20.sp, lineHeight = 27.sp, color = MemoryKakiColors.Ink)
+                        TextButton(onClick = { submitText("I like your idea: $ideaForToday") }, contentPadding = PaddingValues(0.dp)) {
+                            Text("Let's talk about it", fontSize = 17.sp, color = MemoryKakiColors.Teal, fontWeight = FontWeight.SemiBold)
                         }
                     }
                 }
