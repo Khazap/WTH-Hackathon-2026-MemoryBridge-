@@ -71,7 +71,7 @@ fun PhoneHelpScreen(store: Store, onBack: () -> Unit) {
                 modifier = Modifier.fillMaxWidth().height(72.dp)
             ) { Text("🔊  Read it to me", fontSize = 24.sp) }
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                OutlinedButton(
+                TileButton(
                     onClick = { if (step > 0) step-- },
                     modifier = Modifier.weight(1f).height(72.dp)
                 ) { Text("Previous", fontSize = 22.sp) }

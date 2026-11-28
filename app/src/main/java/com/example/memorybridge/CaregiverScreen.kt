@@ -1,5 +1,12 @@
 package com.example.memorybridge
 
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.graphics.Color
+import androidx.compose.material3.FilterChipDefaults
+import androidx.compose.material3.FilterChip
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.horizontalScroll
 import android.Manifest
 import android.content.pm.PackageManager
 import android.os.Build
@@ -82,17 +89,28 @@ fun CaregiverScreen(store: Store, onBack: () -> Unit, dock: DockConnection? = nu
     }
 
     ScreenScaffold("Caregiver Mode", onBack) {
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text(
+            "Set up ${store.getProfile("name")?.takeIf { it.isNotBlank() } ?: "their"}'s companion. Changes appear in MemoryKaki straight away.",
+            fontSize = 17.sp, lineHeight = 24.sp, color = MemoryKakiColors.InkSoft
+        )
+        Row(
+            Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
             listOf("Profile", "Memories", "Family", "Reminders", "Activity").forEach { name ->
-                if (tab == name) {
-                    FilledTonalButton(onClick = { tab = name }, modifier = Modifier.weight(1f)) {
-                        Text(name, fontSize = 15.sp)
-                    }
-                } else {
-                    OutlinedButton(onClick = { tab = name }, modifier = Modifier.weight(1f)) {
-                        Text(name, fontSize = 15.sp)
-                    }
-                }
+                val selected = tab == name
+                FilterChip(
+                    selected = selected,
+                    onClick = { tab = name },
+                    label = { Text(name, fontSize = 17.sp, fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium) },
+                    modifier = Modifier.height(48.dp),
+                    shape = RoundedCornerShape(16.dp),
+                    colors = FilterChipDefaults.filterChipColors(
+                        containerColor = Color.White,
+                        selectedContainerColor = MemoryKakiColors.Teal,
+                        selectedLabelColor = Color.White
+                    )
+                )
             }
         }
         when (tab) {
@@ -121,66 +139,66 @@ private fun ProfileTab(store: Store, dock: DockConnection? = null) {
     var quietEnd by remember { mutableStateOf(store.getProfile("quiet_end") ?: "8") }
     val notificationPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { }
 
-    OutlinedTextField(
-        value = name, onValueChange = { name = it; saved = false },
-        label = { Text("Preferred name") }, modifier = Modifier.fillMaxWidth()
-    )
-    OutlinedTextField(
-        value = job, onValueChange = { job = it; saved = false },
-        label = { Text("Former occupation") }, modifier = Modifier.fillMaxWidth()
-    )
-    Text("Speaking language (read-aloud)", fontSize = 18.sp)
-    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        listOf("English", "中文").forEach { l ->
-            if (language == l) {
-                FilledTonalButton(onClick = { language = l; saved = false }, modifier = Modifier.weight(1f)) {
-                    Text(l, fontSize = 18.sp)
-                }
-            } else {
-                OutlinedButton(onClick = { language = l; saved = false }, modifier = Modifier.weight(1f)) {
-                    Text(l, fontSize = 18.sp)
-                }
+    SettingsSection("About the person") {
+        OutlinedTextField(
+            value = name, onValueChange = { name = it; saved = false },
+            label = { Text("Preferred name") }, modifier = Modifier.fillMaxWidth(), singleLine = true
+        )
+        OutlinedTextField(
+            value = job, onValueChange = { job = it; saved = false },
+            label = { Text("Former occupation") }, modifier = Modifier.fillMaxWidth(), singleLine = true
+        )
+    }
+    SettingsSection("Language", note = "Used for speaking and listening. Singapore Hokkien is not supported yet.") {
+        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            listOf("English", "中文").forEach { l ->
+                val selected = language == l
+                FilterChip(
+                    selected = selected,
+                    onClick = { language = l; saved = false },
+                    label = { Text(l, fontSize = 19.sp, modifier = Modifier.fillMaxWidth(), textAlign = TextAlign.Center) },
+                    modifier = Modifier.weight(1f).height(54.dp),
+                    shape = RoundedCornerShape(16.dp),
+                    colors = FilterChipDefaults.filterChipColors(
+                        containerColor = Color.White,
+                        selectedContainerColor = MemoryKakiColors.Teal,
+                        selectedLabelColor = Color.White
+                    )
+                )
             }
         }
     }
-    Text("Singapore Hokkien is not supported yet.", fontSize = 16.sp)
-    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-        Column(Modifier.weight(1f)) {
-            Text("Online conversational AI", fontSize = 18.sp)
-            Text("When enabled, bounded relevant profile, memory, and family text may be sent to the configured proxy. Photos and recordings are never sent.", fontSize = 14.sp)
-        }
-        Switch(checked = onlineAiEnabled, onCheckedChange = { onlineAiEnabled = it; saved = false })
+    SettingsSection("Companion") {
+        SettingSwitch(
+            "Talk with the AI",
+            "MemoryKaki uses an online AI to talk. Only the relevant profile, memory and family text is sent. Photos and recordings never leave this phone. When off, MemoryKaki will say chat is turned off.",
+            onlineAiEnabled
+        ) { onlineAiEnabled = it; saved = false }
+        SettingSwitch(
+            "Floating companion",
+            "A small otter stays in one place on screen and opens MemoryKaki when tapped.",
+            petEnabled
+        ) { petEnabled = it; saved = false }
     }
-    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-        Column(Modifier.weight(1f)) {
-            Text("Floating companion", fontSize = 18.sp)
-            Text("Stays in one predictable position and opens Talk to Me when tapped.", fontSize = 14.sp)
-        }
-        Switch(checked = petEnabled, onCheckedChange = { petEnabled = it; saved = false })
-    }
-    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-        Column(Modifier.weight(1f)) {
-            Text("Scheduled invitations", fontSize = 18.sp)
-            Text("Optional daily notification; never starts the microphone.", fontSize = 14.sp)
-        }
-        Switch(checked = invitations, onCheckedChange = { invitations = it; saved = false })
-    }
-    OutlinedTextField(
-        value = greetingHour, onValueChange = { greetingHour = it.filter(Char::isDigit).take(2); saved = false },
-        label = { Text("Greeting hour (0–23)") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-        modifier = Modifier.fillMaxWidth()
-    )
-    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+    SettingsSection("Daily invitation", note = "A gentle notification at the greeting hour. It never turns on the microphone by itself.") {
+        SettingSwitch("Send a daily invitation", "Off by default.", invitations) { invitations = it; saved = false }
         OutlinedTextField(
-            value = quietStart, onValueChange = { quietStart = it.filter(Char::isDigit).take(2); saved = false },
-            label = { Text("Quiet starts") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-            modifier = Modifier.weight(1f)
+            value = greetingHour, onValueChange = { greetingHour = it.filter(Char::isDigit).take(2); saved = false },
+            label = { Text("Greeting hour (0–23)") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+            modifier = Modifier.fillMaxWidth(), singleLine = true
         )
-        OutlinedTextField(
-            value = quietEnd, onValueChange = { quietEnd = it.filter(Char::isDigit).take(2); saved = false },
-            label = { Text("Quiet ends") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-            modifier = Modifier.weight(1f)
-        )
+        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            OutlinedTextField(
+                value = quietStart, onValueChange = { quietStart = it.filter(Char::isDigit).take(2); saved = false },
+                label = { Text("Quiet from") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                modifier = Modifier.weight(1f), singleLine = true
+            )
+            OutlinedTextField(
+                value = quietEnd, onValueChange = { quietEnd = it.filter(Char::isDigit).take(2); saved = false },
+                label = { Text("Quiet until") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                modifier = Modifier.weight(1f), singleLine = true
+            )
+        }
     }
     Button(
         onClick = {
@@ -204,8 +222,9 @@ private fun ProfileTab(store: Store, dock: DockConnection? = null) {
             petNeedsPermission = petEnabled && !Settings.canDrawOverlays(context)
             saved = true
         },
-        modifier = Modifier.fillMaxWidth().height(64.dp)
-    ) { Text("Save profile", fontSize = 22.sp) }
+        modifier = Modifier.fillMaxWidth().height(64.dp),
+        shape = RoundedCornerShape(20.dp)
+    ) { Text(if (saved) "Saved ✓" else "Save changes", fontSize = 22.sp, fontWeight = FontWeight.Bold) }
     if (petNeedsPermission) {
         Text(
             "The floating companion needs one more permission. Tap the button, find ${context.packageName} in the list, and allow \"Display over other apps\".",
@@ -220,7 +239,7 @@ private fun ProfileTab(store: Store, dock: DockConnection? = null) {
             modifier = Modifier.fillMaxWidth()
         ) { Text("Open display-over-apps permission") }
     }
-    if (saved) Text("Saved. ✔", fontSize = 20.sp)
+    if (saved) Text("Saved. MemoryKaki will use these settings from now on.", fontSize = 17.sp, color = MemoryKakiColors.Teal)
     if (dock != null) {
         val blePermission = rememberLauncherForActivityResult(
             ActivityResultContracts.RequestMultiplePermissions()
@@ -245,31 +264,24 @@ private fun ProfileTab(store: Store, dock: DockConnection? = null) {
                 )
             }
         }
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-            Column(Modifier.weight(1f)) {
-                Text("Hardware dock", fontSize = 18.sp)
-                Text(
-                    if (dock.connected) "Connected. The dock button activates the companion and the light shows its state."
-                    else if (dock.enabled) "Searching for the dock…"
-                    else "Optional. Links the physical dock button and LED light.",
-                    fontSize = 14.sp
-                )
-            }
-            Switch(checked = dock.enabled, onCheckedChange = { toggleDock(it) })
+        SettingsSection("Talk button dock") {
+            SettingSwitch(
+                "Use the dock",
+                if (dock.connected) "Connected. Pressing the big button starts MemoryKaki, and the light shows when it is listening."
+                else if (dock.enabled) "Looking for the dock… keep it switched on and nearby."
+                else "Connects the 3D-printed dock with the big Talk button and status light (Bluetooth).",
+                dock.enabled
+            ) { toggleDock(it) }
         }
     }
     if (BuildConfig.DEBUG && dock != null) {
-        Text(
-            "Hardware not connected. This debug-only control activates the same companion " +
-                "path the dock button uses.",
-            fontSize = 14.sp
-        )
         OutlinedButton(
             onClick = {
                 CompanionActivation.open(context, ActivationSource.FUTURE_HARDWARE, startListening = false)
             },
-            modifier = Modifier.fillMaxWidth()
-        ) { Text("Simulate dock button (debug)", fontSize = 16.sp) }
+            modifier = Modifier.fillMaxWidth().height(56.dp),
+            shape = RoundedCornerShape(18.dp)
+        ) { Text("Try a dock press without the dock", fontSize = 17.sp) }
     }
 }
 

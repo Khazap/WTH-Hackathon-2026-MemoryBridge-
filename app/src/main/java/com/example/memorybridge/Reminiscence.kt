@@ -119,7 +119,7 @@ fun ReminiscenceGame(store: Store, onOpenKopitiam: () -> Unit = {}) {
             } else Text(a.emoji, fontSize = (60 + 40 * progress.coerceIn(0f, 1f)).sp)
         }
         BigText("${(progress.coerceIn(0f, 1f) * 100).toInt()}%")
-        OutlinedButton(onClick = { finish() }, Modifier.fillMaxWidth().height(64.dp)) {
+        TileButton(onClick = { finish() }, Modifier.fillMaxWidth().height(64.dp)) {
             Text("Skip the movement", fontSize = 22.sp)
         }
     } else {

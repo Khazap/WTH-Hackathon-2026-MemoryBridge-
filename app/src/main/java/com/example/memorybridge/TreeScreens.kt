@@ -52,14 +52,14 @@ fun MemoriesScreen(store: Store, onBack: () -> Unit) {
         CATEGORIES.forEach { cat ->
             val items = all.filter { it.category == cat }
             val isOpen = open == cat
-            OutlinedButton(
+            TileButton(
                 onClick = { open = if (isOpen) null else cat },
                 modifier = Modifier.fillMaxWidth().height(72.dp)
             ) { Text("${if (isOpen) "▼" else "▶"}  $cat  (${items.size})", fontSize = 24.sp) }
             if (isOpen) {
                 if (items.isEmpty()) BigText("      Nothing here yet.")
                 items.forEach { mem ->
-                    OutlinedButton(
+                    TileButton(
                         onClick = { memory = mem; store.bump("memory") },
                         modifier = Modifier.fillMaxWidth().padding(start = 32.dp).height(64.dp)
                     ) { Text("🍃  ${mem.title}", fontSize = 20.sp) }
@@ -139,7 +139,7 @@ fun FamilyScreen(store: Store, onBack: () -> Unit, go: (String) -> Unit, initial
                 },
                 modifier = Modifier.fillMaxWidth().height(72.dp)
             ) { Text("🔊  Read it to me", fontSize = 24.sp) }
-            OutlinedButton(
+            TileButton(
                 onClick = {
                     val phone = p.phone?.trim()
                     if (!phone.isNullOrEmpty()) {
@@ -180,7 +180,7 @@ fun FamilyScreen(store: Store, onBack: () -> Unit, go: (String) -> Unit, initial
             }
         }
         if (people.isEmpty()) BigText("No family added yet. Your family can add them in Caregiver mode.")
-        if (people.size > 4 && !showAll) OutlinedButton(
+        if (people.size > 4 && !showAll) TileButton(
             onClick = { showAll = true }, modifier = Modifier.fillMaxWidth().height(64.dp)
         ) { Text("Show more family", fontSize = 22.sp) }
         BigText("Tap a person to see more.")

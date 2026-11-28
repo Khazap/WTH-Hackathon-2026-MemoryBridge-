@@ -46,18 +46,18 @@ fun AttentionGame() {
                 if (hint && isOdd) {
                     FilledTonalButton(onClick = {}, modifier = mod) { Text(label, fontSize = 36.sp) }
                 } else {
-                    OutlinedButton(onClick = {
+                    TileButton(onClick = {
                         if (!done) { if (isOdd) { msg = cheer.random(); done = true } else msg = gentle.random() }
                     }, modifier = mod) { Text(label, fontSize = 36.sp) }
                 }
             }
         }
     }
-    if (!done) OutlinedButton(onClick = { hint = true }, Modifier.fillMaxWidth().height(64.dp)) { Text("💡  Give me a hint", fontSize = 22.sp) }
+    if (!done) TileButton(onClick = { hint = true }, Modifier.fillMaxWidth().height(64.dp)) { Text("💡  Give me a hint", fontSize = 22.sp) }
     if (done) BigButton("Play again") { round++ }
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        OutlinedButton(onClick = { size = 6; round++ }, Modifier.weight(1f)) { Text("Easier", fontSize = 20.sp) }
-        OutlinedButton(onClick = { size = 12; round++ }, Modifier.weight(1f)) { Text("Harder", fontSize = 20.sp) }
+        TileButton(onClick = { size = 6; round++ }, Modifier.weight(1f)) { Text("Easier", fontSize = 20.sp) }
+        TileButton(onClick = { size = 12; round++ }, Modifier.weight(1f)) { Text("Harder", fontSize = 20.sp) }
     }
 }
 
@@ -89,11 +89,11 @@ fun ArithmeticGame() {
         }
     }
     if (hint) BigText("Hint: the answer is between ${q.second - 2} and ${q.second + 2}.")
-    if (!done) OutlinedButton(onClick = { hint = true }, Modifier.fillMaxWidth().height(64.dp)) { Text("💡  Give me a hint", fontSize = 22.sp) }
+    if (!done) TileButton(onClick = { hint = true }, Modifier.fillMaxWidth().height(64.dp)) { Text("💡  Give me a hint", fontSize = 22.sp) }
     if (done) BigButton("Next question") { round++ }
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        OutlinedButton(onClick = { level = maxOf(1, level - 1) }, Modifier.weight(1f)) { Text("Easier", fontSize = 20.sp) }
-        OutlinedButton(onClick = { level = minOf(3, level + 1) }, Modifier.weight(1f)) { Text("Harder", fontSize = 20.sp) }
+        TileButton(onClick = { level = maxOf(1, level - 1) }, Modifier.weight(1f)) { Text("Easier", fontSize = 20.sp) }
+        TileButton(onClick = { level = minOf(3, level + 1) }, Modifier.weight(1f)) { Text("Harder", fontSize = 20.sp) }
     }
 }
 
@@ -124,7 +124,7 @@ fun WordRecallGame() {
     BigText(msg)
     opts.forEach { o -> BigButton(o) { if (!done) { if (o == q.answer) { msg = cheer.random(); done = true } else msg = gentle.random() } } }
     if (hint) BigText("Hint: it starts with ${q.first}.")
-    if (!done) OutlinedButton(onClick = { hint = true }, Modifier.fillMaxWidth().height(64.dp)) { Text("💡  Give me a hint", fontSize = 22.sp) }
+    if (!done) TileButton(onClick = { hint = true }, Modifier.fillMaxWidth().height(64.dp)) { Text("💡  Give me a hint", fontSize = 22.sp) }
     if (done) BigButton("Next word") { round++ }
 }
 
@@ -151,7 +151,7 @@ private fun RememberPickGame(intro: String, pool: List<String>, count: Int, askL
                     val on = item in chosen
                     val mod = Modifier.weight(1f).height(72.dp)
                     if (on) FilledTonalButton(onClick = { if (!done) chosen = chosen - item }, modifier = mod) { Text(item, fontSize = 18.sp) }
-                    else OutlinedButton(onClick = { if (!done) chosen = chosen + item }, modifier = mod) { Text(item, fontSize = 18.sp) }
+                    else TileButton(onClick = { if (!done) chosen = chosen + item }, modifier = mod) { Text(item, fontSize = 18.sp) }
                 }
             }
         }
@@ -160,12 +160,12 @@ private fun RememberPickGame(intro: String, pool: List<String>, count: Int, askL
             if (chosen == target.toSet()) { msg = cheer.random(); done = true }
             else msg = "Nearly. Check again, or tap Show me again."
         }, Modifier.fillMaxWidth().height(72.dp)) { Text("Done", fontSize = 24.sp) }
-        if (!done) OutlinedButton(onClick = { seeing = true; chosen = emptySet() }, Modifier.fillMaxWidth().height(64.dp)) { Text("Show me again", fontSize = 22.sp) }
+        if (!done) TileButton(onClick = { seeing = true; chosen = emptySet() }, Modifier.fillMaxWidth().height(64.dp)) { Text("Show me again", fontSize = 22.sp) }
         if (done) BigButton("Play again") { round++ }
     }
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        OutlinedButton(onClick = { n = maxOf(2, n - 1) }, Modifier.weight(1f)) { Text("Easier", fontSize = 20.sp) }
-        OutlinedButton(onClick = { n = minOf(5, n + 1) }, Modifier.weight(1f)) { Text("Harder", fontSize = 20.sp) }
+        TileButton(onClick = { n = maxOf(2, n - 1) }, Modifier.weight(1f)) { Text("Easier", fontSize = 20.sp) }
+        TileButton(onClick = { n = minOf(5, n + 1) }, Modifier.weight(1f)) { Text("Harder", fontSize = 20.sp) }
     }
 }
 
@@ -205,12 +205,12 @@ fun KitchenGame() {
         val done = steps.indexOf(s) < next
         val mod = Modifier.fillMaxWidth().height(72.dp)
         if (done) FilledTonalButton(onClick = {}, modifier = mod) { Text("✔  $s", fontSize = 22.sp) }
-        else OutlinedButton(onClick = {
+        else TileButton(onClick = {
             if (steps[next] == s) { next++; msg = if (next == steps.size) cheer.random() + " All done." else "Good. What comes next?" }
             else msg = gentle.random()
         }, modifier = mod) { Text(s, fontSize = 22.sp) }
     }
     if (hint && next < steps.size) BigText("Hint: next is \"${steps[next]}\".")
-    if (next < steps.size) OutlinedButton(onClick = { hint = true }, Modifier.fillMaxWidth().height(64.dp)) { Text("💡  Give me a hint", fontSize = 22.sp) }
+    if (next < steps.size) TileButton(onClick = { hint = true }, Modifier.fillMaxWidth().height(64.dp)) { Text("💡  Give me a hint", fontSize = 22.sp) }
     if (next == steps.size) BigButton("Another recipe") { round++ }
 }

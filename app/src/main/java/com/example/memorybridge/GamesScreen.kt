@@ -47,7 +47,7 @@ fun GamesScreen(onBack: () -> Unit, store: Store, initialGame: String? = null) {
             titles.entries.chunked(2).forEach { pair ->
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     pair.forEach { (id, label) ->
-                        OutlinedButton(
+                        TileButton(
                             onClick = { game = id; store.bump("game_$id") },
                             modifier = Modifier.weight(1f).height(96.dp)
                         ) {
@@ -120,7 +120,7 @@ fun HawkerGame() {
                             modifier = modifier
                         ) { Text("✔ $item", fontSize = 18.sp) }
                     } else {
-                        OutlinedButton(
+                        TileButton(
                             onClick = { chosen = chosen + item },
                             modifier = modifier
                         ) { Text(item, fontSize = 18.sp) }
@@ -138,7 +138,7 @@ fun HawkerGame() {
             },
             modifier = Modifier.fillMaxWidth().height(72.dp)
         ) { Text("Serve", fontSize = 24.sp) }
-        OutlinedButton(
+        TileButton(
             onClick = { seeing = true },
             modifier = Modifier.fillMaxWidth().height(64.dp)
         ) { Text("Show me the order again", fontSize = 20.sp) }
@@ -185,7 +185,7 @@ fun MatchGame() {
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             row.forEach { i ->
                 val faceUp = i in revealed || i in matched
-                OutlinedButton(
+                TileButton(
                     onClick = {
                         if (!faceUp && revealed.size < 2) revealed = revealed + i
                     },
@@ -235,7 +235,7 @@ fun SequenceGame() {
     BigText("Your taps: " + entered.joinToString(" "))
     Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
         colours.forEach { c ->
-            OutlinedButton(
+            TileButton(
                 onClick = {
                     if (!showing && entered.size < seq.size) {
                         entered = entered + c
@@ -252,16 +252,16 @@ fun SequenceGame() {
             ) { Text(c, fontSize = 32.sp) }
         }
     }
-    OutlinedButton(
+    TileButton(
         onClick = { round++ },
         modifier = Modifier.fillMaxWidth().height(64.dp)
     ) { Text("Show me again", fontSize = 20.sp) }
     Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-        OutlinedButton(
+        TileButton(
             onClick = { if (length > 2) length-- },
             modifier = Modifier.weight(1f).height(64.dp)
         ) { Text("Easier", fontSize = 20.sp) }
-        OutlinedButton(
+        TileButton(
             onClick = { if (length < 6) length++ },
             modifier = Modifier.weight(1f).height(64.dp)
         ) { Text("Harder", fontSize = 20.sp) }
