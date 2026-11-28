@@ -42,8 +42,8 @@ Core design rules baked into the code:
 
 ## 3. Current product scope
 
-In the app today: conversation with AI companion (online LLM via local proxy, offline
-fallback), contextual in-activity help sheet, games hub (Hawker Centre, Kopitiam
+In the app today: conversation with AI companion (online LLM — Tuas AI called directly from the app,
+or the local proxy when no key is set; no offline fallback), contextual in-activity help sheet, games hub (Hawker Centre, Kopitiam
 camera game, Neighbourhood Shop, Home Kitchen, Garden, Match the Pairs, Remember the
 Order, Spot the Difference, Sums, Word Recall, Movement Memories), life-memories tree,
 family records with dialler integration, reminders, phone help (curated app catalog),
@@ -80,7 +80,10 @@ app/src/main/java/com/example/memorybridge/
   ContextAssistant.kt        — contextual assistant sheet (help on any screen)
   AssistantContext.kt        — screen-context model + suggestion chips + QuickReplies
   VoiceConversation.kt       — VoiceInputController (STT) + SpeechOutput (TTS)
-  Inference.kt               — LLM clients: ProxyInferenceClient + offline fallback
+  Inference.kt               — ProxyInferenceClient + StructuredReplyParser
+  DirectInference.kt         — DirectInferenceClient (Tuas AI, key from local.properties)
+  CompanionPrompt.kt         — system prompt (copy of backend/prompt.mjs)
+  AssistantMessages.kt       — spoken lines when the AI is unreachable or switched off
   LocalRag.kt                — local retrieval over saved memories/family
   SmartphoneActions.kt       — curated CALL_PERSON / OPEN_APP catalog + validation
   GamesScreen.kt             — games hub
@@ -140,8 +143,10 @@ resolution (`respondToPendingAction`) → otherwise LLM call. Online:
 `{proxyBaseUrl}/v1/chat` (base URL from `BuildConfig.MEMORYBRIDGE_PROXY_URL`,
 default `http://127.0.0.1:8787`; use `adb reverse tcp:8787 tcp:8787` for the
 emulator). The reply is a strict JSON envelope (see `backend/prompt.mjs`) parsed by
-`StructuredReplyParser` into speech text + optional intent action. Offline fallback:
-`LocalRag` retrieval + deterministic suggestions. Actions are validated by
+`StructuredReplyParser` into speech text + optional intent action. There is no offline fallback: if the AI is unreachable or the caregiver has switched
+online AI off, the assistant speaks a short message from `AssistantMessages`.
+With `TUAS_API_KEY` set in `local.properties`, `DirectInferenceClient` calls
+`https://cloud.tuas.ai/v1/chat/completions` directly (model `TUAS_MODEL`). Actions are validated by
 `ConversationalIntentDispatcher` before navigation; sensitive actions require spoken
 or touched confirmation.
 

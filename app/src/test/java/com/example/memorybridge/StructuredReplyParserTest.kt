@@ -59,7 +59,11 @@ class StructuredReplyParserTest {
             url: String,
             body: String,
             connectTimeoutMs: Int,
-            readTimeoutMs: Int
-        ): TransportResponse = response
+            readTimeoutMs: Int,
+            headers: Map<String, String>
+        ): TransportResponse = response.also { lastHeaders = headers; lastBody = body }
+
+        var lastHeaders: Map<String, String> = emptyMap()
+        var lastBody: String = ""
     }
 }

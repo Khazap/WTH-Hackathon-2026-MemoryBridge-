@@ -34,7 +34,6 @@ enum class CompanionState {
 
 enum class ReplySource {
     ONLINE,
-    OFFLINE_FALLBACK,
     LOCAL
 }
 

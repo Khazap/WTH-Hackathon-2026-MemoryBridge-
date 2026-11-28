@@ -33,7 +33,13 @@ class InferenceException(
 data class TransportResponse(val statusCode: Int, val body: String)
 
 interface HttpTransport {
-    suspend fun postJson(url: String, body: String, connectTimeoutMs: Int, readTimeoutMs: Int): TransportResponse
+    suspend fun postJson(
+        url: String,
+        body: String,
+        connectTimeoutMs: Int,
+        readTimeoutMs: Int,
+        headers: Map<String, String> = emptyMap()
+    ): TransportResponse
 }
 
 class UrlConnectionTransport : HttpTransport {
@@ -41,7 +47,8 @@ class UrlConnectionTransport : HttpTransport {
         url: String,
         body: String,
         connectTimeoutMs: Int,
-        readTimeoutMs: Int
+        readTimeoutMs: Int,
+        headers: Map<String, String>
     ): TransportResponse = withContext(Dispatchers.IO) {
         val connection = (URL(url).openConnection() as HttpURLConnection).apply {
             requestMethod = "POST"
@@ -51,6 +58,7 @@ class UrlConnectionTransport : HttpTransport {
             setRequestProperty("Content-Type", "application/json; charset=utf-8")
             setRequestProperty("Accept", "application/json")
             setRequestProperty("X-MemoryBridge-Client", "android-mvp")
+            headers.forEach { (name, value) -> setRequestProperty(name, value) }
         }
         try {
             connection.outputStream.use { it.write(body.toByteArray(Charsets.UTF_8)) }

@@ -68,36 +68,9 @@ class SmartphoneActionTest {
         assertEquals(null, AppCatalog.resolve(null))
     }
 
-    @Test
-    fun offlineFallbackRecognisesCallRequestWithSavedPerson() {
-        val snapshot = PersonalSnapshot("Mr Tan", "retired hawker", "English", emptyList(), people)
-        val reply = Companion.reply("Can you call Mei Ling for me?", snapshot)
-        assertEquals(CompanionIntent.CALL_PERSON, reply.intent)
-        assertEquals("Mei Ling", reply.parameters["personName"])
-    }
 
-    @Test
-    fun offlineFallbackRecognisesCallRequestByRelation() {
-        val snapshot = PersonalSnapshot("Mr Tan", "retired hawker", "English", emptyList(), people)
-        val reply = Companion.reply("I want to call my granddaughter", snapshot)
-        assertEquals(CompanionIntent.CALL_PERSON, reply.intent)
-        assertEquals("Xiao Hui", reply.parameters["personName"])
-    }
 
-    @Test
-    fun offlineFallbackRecognisesOpenAppRequest() {
-        val snapshot = PersonalSnapshot("Mr Tan", "retired hawker", "English", emptyList(), people)
-        val reply = Companion.reply("Please open WhatsApp for me", snapshot)
-        assertEquals(CompanionIntent.OPEN_APP, reply.intent)
-        assertEquals("whatsapp", reply.parameters["app"])
-    }
 
-    @Test
-    fun offlineFallbackRecognisesRemindersRequest() {
-        val snapshot = PersonalSnapshot("Mr Tan", "retired hawker", "English", emptyList(), people)
-        val reply = Companion.reply("What are my reminders today?", snapshot)
-        assertEquals(CompanionIntent.VIEW_REMINDERS, reply.intent)
-    }
 
     @Test
     fun dispatcherRoutesRemindersToTheReminderScreen() {

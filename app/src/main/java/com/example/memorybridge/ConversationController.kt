@@ -138,36 +138,32 @@ class ConversationController(
                         it.hasPersonalData
                     )
                 }
-                val response = if (onlineConsent && onlineConfigured) {
-                    try {
-                        inferenceClient.generate(
-                            InferenceRequest(input, snapshot.language, history, contextWithScreen)
-                        )
-                    } catch (error: InferenceException) {
-                        MemoryKakiAiLog.warn("Online inference fallback code=${error.code} retryable=${error.retryable}", error)
-                        lastError = error.userMessage
-                        val fallback = Companion.reply(input, snapshot, context)
-                        fallback.copy(
-                            reply = "${error.userMessage} I will use the offline helper instead. ${fallback.reply}",
-                            source = ReplySource.OFFLINE_FALLBACK
-                        )
-                    }
-                } else {
-                    Companion.reply(input, snapshot, context)
+                if (!onlineConfigured || !onlineConsent) {
+                    val key = if (!onlineConfigured) AssistantMessages.NOT_SET_UP else AssistantMessages.TURNED_OFF
+                    applyResponse(StructuredReply(AssistantMessages.get(key, snapshot.language), source = ReplySource.LOCAL))
+                    return@launch
+                }
+                val response = try {
+                    inferenceClient.generate(
+                        InferenceRequest(input, snapshot.language, history, contextWithScreen)
+                    )
+                } catch (error: InferenceException) {
+                    MemoryKakiAiLog.warn("Online inference failed code=${error.code} retryable=${error.retryable}", error)
+                    applyResponse(
+                        StructuredReply(AssistantMessages.get(AssistantMessages.CANNOT_CONNECT, snapshot.language), source = ReplySource.LOCAL)
+                    )
+                    return@launch
                 }
                 applyResponse(response)
                 resolveSmartphoneAction(response, snapshot.people)
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (_: Exception) {
-                MemoryKakiAiLog.error("Unexpected conversation failure; using deterministic fallback")
-                lastError = "Something went wrong. I will stay in offline mode."
-                val fallback = withContext(Dispatchers.IO) {
-                    val fresh = store.personalSnapshot()
-                    Companion.reply(input, fresh)
-                }
-                applyResponse(fallback)
-                companionState = CompanionState.ERROR
+                MemoryKakiAiLog.error("Unexpected conversation failure")
+                val language = store.getProfile("language") ?: "English"
+                applyResponse(
+                    StructuredReply(AssistantMessages.get(AssistantMessages.CANNOT_CONNECT, language), source = ReplySource.LOCAL)
+                )
             } finally {
                 activeJob = null
                 if (companionState == CompanionState.PROCESSING || companionState == CompanionState.ERROR) {

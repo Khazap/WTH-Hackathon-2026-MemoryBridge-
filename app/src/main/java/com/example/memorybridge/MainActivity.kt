@@ -99,7 +99,11 @@ private fun MemoryBridgeApp(activation: ActivationRequest = ActivationRequest())
     val conversation = remember {
         ConversationController(
             store = store,
-            inferenceClient = ProxyInferenceClient(BuildConfig.MEMORYBRIDGE_PROXY_URL),
+            inferenceClient = if (BuildConfig.TUAS_API_KEY.isNotBlank()) {
+                DirectInferenceClient(BuildConfig.TUAS_ENDPOINT, BuildConfig.TUAS_API_KEY, BuildConfig.TUAS_MODEL)
+            } else {
+                ProxyInferenceClient(BuildConfig.MEMORYBRIDGE_PROXY_URL)
+            },
             initialName = store.getProfile("name")
         )
     }

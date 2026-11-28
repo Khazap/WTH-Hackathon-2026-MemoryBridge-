@@ -113,10 +113,4 @@ class KopitiamBridgeTest {
         assertEquals(Routes.KOPITIAM, dispatched.route)
     }
 
-    @Test
-    fun offlineFallbackRecognisesKopitiamRequests() {
-        val reply = Companion.reply("open the memory shop", PersonalSnapshot("Mr Tan", "retired hawker", "English", emptyList(), emptyList()))
-        assertEquals(CompanionIntent.OPEN_KOPITIAM, reply.intent)
-        assertTrue(reply.requiresConfirmation)
-    }
 }
