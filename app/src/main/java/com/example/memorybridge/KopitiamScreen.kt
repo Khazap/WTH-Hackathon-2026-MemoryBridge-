@@ -15,18 +15,31 @@ import android.webkit.WebViewClient
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
-import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -34,7 +47,10 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
@@ -42,13 +58,14 @@ import androidx.core.content.ContextCompat
 import java.util.Locale
 
 /**
- * Phase 8: the teammate's Kopitiam Memory Shop (V7), packaged as an application asset and
- * loaded through a secure local origin (https://appassets.androidplatform.net). The original
- * game mechanics, MediaPipe hand tracking, gesture recognition and touch fallback are all
- * preserved. Camera video stays inside the WebView; it is never recorded or transmitted.
+ * Kopitiam Memory Shop. The start screen, step-by-step spoken guidance, touch helpers, progress
+ * and result screen are native MemoryKaki UI. Only the play board (the teammate's V7 board with
+ * MediaPipe hand tracking) is still a WebView, driven through assets/kopitiam/embed.js and
+ * [KopitiamBoard], so it can be swapped for a native board later. Camera video stays inside the
+ * WebView; it is never recorded or transmitted.
  */
 private const val KOPITIAM_ORIGIN = "https://appassets.androidplatform.net"
-private const val KOPITIAM_PAGE = "$KOPITIAM_ORIGIN/assets/kopitiam/index.html"
+private const val KOPITIAM_PAGE = "$KOPITIAM_ORIGIN/assets/kopitiam/index.html?embedded=1"
 
 /** Result of one completed Kopitiam order, reported through the narrow native bridge. */
 data class KopitiamResult(val score: Int, val drink: String, val spread: String)
@@ -127,7 +144,9 @@ private class KopitiamBridge(
     private val context: Context,
     private val store: Store,
     private val tts: TextToSpeech,
-    private val onGameEvent: (KopitiamGameEvent) -> Unit = {}
+    private val onGameEvent: (KopitiamGameEvent) -> Unit = {},
+    private val onGuide: (KopitiamGuide) -> Unit = {},
+    private val onResult: (KopitiamOutcome) -> Unit = {}
 ) {
     private var lastPayload: String? = null
     private var lastPayloadAt = 0L
@@ -170,6 +189,21 @@ private class KopitiamBridge(
         android.os.Handler(context.mainLooper).post { onGameEvent(event) }
     }
 
+    /** Current step, touch helpers and camera state from embed.js; drives the native screens. */
+    @JavascriptInterface
+    fun onGuide(json: String) {
+        val guide = KopitiamEmbedParser.parseGuide(json)
+            ?: return run { MemoryKakiAiLog.warn("Kopitiam guide rejected: ${json.take(200)}") }
+        android.os.Handler(context.mainLooper).post { onGuide(guide) }
+    }
+
+    /** Per-check result from embed.js; the native result screen shows it. */
+    @JavascriptInterface
+    fun onResult(json: String) {
+        val outcome = KopitiamEmbedParser.parseResult(json) ?: return
+        android.os.Handler(context.mainLooper).post { onResult(outcome) }
+    }
+
     @JavascriptInterface
     fun stopSpeaking() {
         android.os.Handler(context.mainLooper).post { tts.stop() }
@@ -210,6 +244,11 @@ private class KopitiamChromeClient(
     private val cameraGranted: () -> Boolean,
     private val audioGranted: () -> Boolean
 ) : WebChromeClient() {
+    override fun onConsoleMessage(message: android.webkit.ConsoleMessage): Boolean {
+        MemoryKakiAiLog.info("Kopitiam page ${message.messageLevel()}: ${message.message().take(300)} @${message.lineNumber()}")
+        return true
+    }
+
     override fun onPermissionRequest(request: PermissionRequest) {
         val originOk = request.origin.toString().startsWith(KOPITIAM_ORIGIN)
         val granted = mutableListOf<String>()
@@ -224,9 +263,38 @@ private class KopitiamChromeClient(
     }
 }
 
+/** [KopitiamBoard] backed by the V7 page; every command goes through embed.js. */
+private class WebKopitiamBoard(private val webView: () -> WebView?) : KopitiamBoard {
+    private fun call(command: String) {
+        webView()?.evaluateJavascript(
+            "window.MemoryKakiPage&&window.MemoryKakiPage.$command", null
+        )
+    }
+    override fun newOrder() = call("newOrder()")
+    override fun beginCooking() = call("begin()")
+    override fun next() = call("next()")
+    override fun resetCounter() = call("reset()")
+    override fun runAction(index: Int) = call("action($index)")
+    override fun setCamera(on: Boolean) = call(if (on) "cameraOn()" else "cameraOff()")
+    override fun hush() = call("hush()")
+    override fun stop() = call("stop()")
+}
+
+private enum class KopitiamPhase { INTRO, PLAYING, RESULT }
+
+/** Steps are compared without their live counters ("Cut open the packet (1/3)") so each is spoken once. */
+internal fun kopitiamStepKey(title: String) = title.replace(Regex("\\s*\\(\\d+/\\d+\\)"), "").trim()
+internal fun kopitiamSpokenStep(title: String) = kopitiamStepKey(title).replace(Regex("^\\d+\\.\\s*"), "")
+
+/** Stops touches reaching the board underneath an overlay panel. */
+private fun Modifier.blockTouches(): Modifier = pointerInput(Unit) {
+    awaitPointerEventScope { while (true) awaitPointerEvent() }
+}
+
 @Composable
 fun KopitiamScreen(store: Store, onBack: () -> Unit) {
     val context = LocalContext.current
+    val language = remember { store.getProfile("language") ?: "English" }
     var cameraGranted by remember {
         mutableStateOf(
             ContextCompat.checkSelfPermission(context, android.Manifest.permission.CAMERA) ==
@@ -234,84 +302,117 @@ fun KopitiamScreen(store: Store, onBack: () -> Unit) {
         )
     }
     var webView by remember { mutableStateOf<WebView?>(null) }
+    val board = remember { WebKopitiamBoard { webView } }
+
+    var phase by rememberSaveable { mutableStateOf(KopitiamPhase.INTRO) }
+    var guide by remember { mutableStateOf<KopitiamGuide?>(null) }
+    var outcome by remember { mutableStateOf<KopitiamOutcome?>(null) }
+    var useHands by rememberSaveable { mutableStateOf(true) }
+    var cameraOn by remember { mutableStateOf(false) }
+    var showWords by rememberSaveable { mutableStateOf(false) }
+    var lastStep by remember { mutableStateOf("") }
+    var lastSpoken by remember { mutableStateOf("") }
+
+    var ttsReady by remember { mutableStateOf(false) }
+    val tts = remember { TextToSpeech(context) { status -> ttsReady = status == TextToSpeech.SUCCESS } }
+
+    /** One voice at a time: the game's own audio is hushed before MemoryKaki speaks. */
+    fun say(line: String, locale: Locale = Locale("en", "SG")) {
+        if (line.isBlank()) return
+        lastSpoken = line
+        board.hush()
+        tts.language = locale
+        tts.speak(line, TextToSpeech.QUEUE_FLUSH, null, "kopitiam-${System.nanoTime()}")
+    }
+
+    fun sayOrder() {
+        val order = guide?.order ?: return
+        say(order.spoken(language), if (language == "中文") Locale.SIMPLIFIED_CHINESE else Locale("en", "SG"))
+    }
 
     val permissionLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestPermission()
-    ) { granted -> cameraGranted = granted }
+    ) { granted ->
+        cameraGranted = granted
+        if (granted) {
+            board.setCamera(true)
+            cameraOn = true
+        } else {
+            useHands = false
+            say("No problem. You can play with touch instead.")
+        }
+    }
 
-    val tts = remember { TextToSpeech(context) { } }
+    fun requestCamera() {
+        if (cameraGranted) {
+            board.setCamera(true)
+            cameraOn = true
+        } else {
+            permissionLauncher.launch(android.Manifest.permission.CAMERA)
+        }
+    }
 
-    // Phase 9: optional, event-driven spoken guidance. One instruction at a time; the game's
-    // own audio is quieted first so native guidance and game speech never overlap.
-    var guideEnabled by rememberSaveable { mutableStateOf(false) }
-    var guideLine by rememberSaveable { mutableStateOf<String?>(null) }
-    var lastOrder by remember { mutableStateOf("" to "") }
+    fun handleGuide(next: KopitiamGuide) {
+        guide = next
+        AssistantContextHolder.current = AppScreenContext(
+            Routes.KOPITIAM,
+            activity = "kopitiam",
+            step = when (next.stage) {
+                KopitiamStage.LISTEN -> "listening to the customer's order"
+                KopitiamStage.COFFEE -> "making the drink: ${kopitiamSpokenStep(next.title)}"
+                KopitiamStage.TOAST -> "making the toast: ${kopitiamSpokenStep(next.title)}"
+                KopitiamStage.SERVED -> "served the order"
+            }
+        )
+        val key = kopitiamStepKey(next.title)
+        if (phase == KopitiamPhase.PLAYING && key.isNotEmpty() && key != lastStep &&
+            (next.stage == KopitiamStage.COFFEE || next.stage == KopitiamStage.TOAST)
+        ) {
+            lastStep = key
+            say("${kopitiamSpokenStep(next.title)}. ${next.text}")
+        }
+    }
 
-    fun hushGameAudio() {
-        webView?.evaluateJavascript(
-            "window.MemoryKakiPage&&window.MemoryKakiPage.hush&&window.MemoryKakiPage.hush()", null
+    fun handleResult(result: KopitiamOutcome) {
+        outcome = result
+        phase = KopitiamPhase.RESULT
+        say(
+            if (result.perfect) "Wah, good job! The customer loved it. You got ${result.score} out of ${result.total}."
+            else "Thank you for trying! You got ${result.score} out of ${result.total}. " +
+                "The customer wanted ${result.order.display()}"
         )
     }
 
-    fun speakGuide(line: String) {
-        guideLine = line
-        hushGameAudio()
-        tts.language = Locale("en", "SG")
-        tts.speak(line, TextToSpeech.QUEUE_FLUSH, null, "guide-${System.nanoTime()}")
+    fun startCooking() {
+        lastStep = ""
+        phase = KopitiamPhase.PLAYING
+        if (useHands && !cameraOn) requestCamera()
+        board.beginCooking()
     }
 
-    /** Only real, validated game events advance the guidance; help requests repeat it. */
-    fun onGameEvent(event: KopitiamGameEvent) {
-        when (event.type) {
-            "order" -> {
-                lastOrder = (event.drink ?: "kopi") to (event.spread ?: "kaya")
-                AssistantContextHolder.current = AppScreenContext(
-                    Routes.KOPITIAM, activity = "kopitiam", step = "listening to the customer's order"
-                )
-                if (guideEnabled) {
-                    speakGuide(
-                        "The customer would like ${lastOrder.first} and ${lastOrder.second} toast. " +
-                            "Press the button to hear the order, then tap Start."
-                    )
-                }
-            }
-            "stage" -> when (event.stage) {
-                "coffee" -> {
-                    AssistantContextHolder.current = AppScreenContext(
-                        Routes.KOPITIAM, activity = "kopitiam", step = "preparing the drink"
-                    )
-                    if (guideEnabled) {
-                        speakGuide(
-                            "Now make the drink. Take a cup, pull the coffee sock four times, " +
-                                "choose the powder, add water, and stir."
-                        )
-                    }
-                }
-                "toast" -> {
-                    AssistantContextHolder.current = AppScreenContext(
-                        Routes.KOPITIAM, activity = "kopitiam", step = "preparing the toast"
-                    )
-                    if (guideEnabled) {
-                        speakGuide(
-                            "Now prepare the toast: spread the ${lastOrder.second}, close the toast, " +
-                                "and put it on the plate. Then press Serve."
-                        )
-                    }
-                }
-                "served" -> {
-                    AssistantContextHolder.current = AppScreenContext(
-                        Routes.KOPITIAM, activity = "kopitiam", step = "served the order"
-                    )
-                    if (guideEnabled) speakGuide("You served the order. Well done!")
-                }
-            }
-            "help" -> guideLine?.let { speakGuide(it) }
+    fun anotherOrder() {
+        outcome = null
+        showWords = false
+        lastStep = ""
+        board.newOrder()
+        phase = KopitiamPhase.INTRO
+    }
+
+    fun leave() {
+        board.stop()
+        tts.stop()
+        onBack()
+    }
+
+    LaunchedEffect(phase, ttsReady) {
+        if (ttsReady && phase == KopitiamPhase.INTRO) {
+            say("Welcome, shop owner! Tap Hear the order to listen to your customer.")
         }
     }
 
     DisposableEffect(Unit) {
         onDispose {
-            runCatching { webView?.evaluateJavascript("window.MemoryKakiPage&&window.MemoryKakiPage.stop()", null) }
+            runCatching { board.stop() }
             runCatching { webView?.onPause() }
             runCatching { webView?.destroy() }
             tts.stop()
@@ -320,79 +421,309 @@ fun KopitiamScreen(store: Store, onBack: () -> Unit) {
         }
     }
 
-    BackHandler {
-        runCatching { webView?.evaluateJavascript("window.MemoryKakiPage&&window.MemoryKakiPage.stop()", null) }
-        onBack()
-    }
+    BackHandler { leave() }
 
-    Column(Modifier.fillMaxSize()) {
-        if (!cameraGranted) {
+    Box(Modifier.fillMaxSize().background(MemoryKakiColors.WarmCream)) {
+        // ---- Playing: one instruction at a time, the board, one big next action ----
+        Column(Modifier.fillMaxSize()) {
+            Row(
+                Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                TextButton(onClick = { leave() }) { Text("⬅ Back", fontSize = 18.sp) }
+                Spacer(Modifier.weight(1f))
+                KopitiamStageProgress(guide?.stage ?: KopitiamStage.LISTEN)
+            }
             Column(
-                Modifier.fillMaxWidth().padding(12.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
+                Modifier.fillMaxWidth().padding(horizontal = 12.dp)
+                    .background(Color.White, RoundedCornerShape(18.dp)).padding(14.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp)
             ) {
                 Text(
-                    "Camera access is off. You can still play Kopitiam with touch controls.",
-                    fontSize = 16.sp,
-                    color = MaterialTheme.colorScheme.onSurface
+                    guide?.title?.ifBlank { null } ?: "Get ready",
+                    fontSize = 24.sp, lineHeight = 30.sp, fontWeight = FontWeight.Bold,
+                    color = MemoryKakiColors.Teal
                 )
-                Button(onClick = { permissionLauncher.launch(android.Manifest.permission.CAMERA) }) {
-                    Text("Allow camera for hand gestures")
+                Text(guide?.text.orEmpty(), fontSize = 18.sp, lineHeight = 25.sp, color = MemoryKakiColors.Ink)
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedButton(onClick = {
+                        guide?.let { say("${kopitiamSpokenStep(it.title)}. ${it.text}") }
+                    }) { Text("🔊 Say again", fontSize = 16.sp) }
+                    OutlinedButton(onClick = { sayOrder() }) { Text("🧾 The order", fontSize = 16.sp) }
                 }
-            }
-        }
-        // Phase 9: guidance controls (toggle, repeat) sit directly above the game.
-        Row(
-            Modifier.fillMaxWidth().padding(horizontal = 12.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            OutlinedButton(onClick = {
-                guideEnabled = !guideEnabled
-                if (guideEnabled) {
-                    speakGuide("Guidance is on. I will tell you what to do, one step at a time.")
-                }
-            }, modifier = Modifier.weight(1f)) {
-                Text(if (guideEnabled) "🔊 Guidance on" else "🔇 Guidance off", fontSize = 14.sp)
-            }
-            if (guideEnabled) {
-                OutlinedButton(onClick = { guideLine?.let { speakGuide(it) } }, Modifier.weight(1f)) {
-                    Text("↻ Say again", fontSize = 14.sp)
-                }
-            }
-        }
-        if (guideEnabled) {
-            guideLine?.let {
-                Text(it, fontSize = 14.sp, modifier = Modifier.padding(horizontal = 12.dp))
-            }
-        }
-        AndroidView(
-            modifier = Modifier.fillMaxSize(),
-            factory = { ctx ->
-                WebView(ctx).apply {
-                    @SuppressLint("SetJavaScriptEnabled")
-                    settings.javaScriptEnabled = true
-                    settings.mediaPlaybackRequiresUserGesture = false
-                    settings.cacheMode = WebSettings.LOAD_NO_CACHE
-                    settings.allowFileAccess = false
-                    settings.allowContentAccess = false
-                    webViewClient = KopitiamAssetInterceptor(ctx)
-                    webChromeClient = KopitiamChromeClient(
-                        cameraGranted = { cameraGranted },
-                        audioGranted = {
-                            ContextCompat.checkSelfPermission(
-                                ctx, android.Manifest.permission.RECORD_AUDIO
-                            ) == PackageManager.PERMISSION_GRANTED
+                val helpers = guide?.actions.orEmpty().withIndex().filter { it.value.enabled }
+                if (helpers.isNotEmpty()) {
+                    Row(
+                        Modifier.horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text("Or tap:", fontSize = 15.sp, color = MemoryKakiColors.Ink)
+                        helpers.forEach { (index, action) ->
+                            Button(
+                                onClick = { board.runAction(index) },
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = MemoryKakiColors.Gold,
+                                    contentColor = MemoryKakiColors.Ink
+                                )
+                            ) { Text(action.label, fontSize = 16.sp) }
                         }
-                    )
-                    addJavascriptInterface(
-                        KopitiamBridge(ctx, store, tts, onGameEvent = ::onGameEvent),
-                        "MemoryKakiAndroid"
-                    )
-                    loadUrl(KOPITIAM_PAGE)
-                    webView = this
+                    }
                 }
             }
-        )
+            Box(Modifier.weight(1f).fillMaxWidth().padding(top = 8.dp)) {
+                AndroidView(
+                    modifier = Modifier.fillMaxSize(),
+                    factory = { ctx ->
+                        WebView(ctx).apply {
+                            @SuppressLint("SetJavaScriptEnabled")
+                            settings.javaScriptEnabled = true
+                            settings.mediaPlaybackRequiresUserGesture = false
+                            settings.cacheMode = WebSettings.LOAD_NO_CACHE
+                            settings.allowFileAccess = false
+                            settings.allowContentAccess = false
+                            webViewClient = KopitiamAssetInterceptor(ctx)
+                            webChromeClient = KopitiamChromeClient(
+                                cameraGranted = { cameraGranted },
+                                audioGranted = { false }
+                            )
+                            addJavascriptInterface(
+                                KopitiamBridge(
+                                    ctx, store, tts,
+                                    onGuide = { handleGuide(it) },
+                                    onResult = { handleResult(it) }
+                                ),
+                                "MemoryKakiAndroid"
+                            )
+                            loadUrl(KOPITIAM_PAGE)
+                            webView = this
+                        }
+                    }
+                )
+                guide?.camera?.let { camera ->
+                    if (cameraOn || camera.live) {
+                        Text(
+                            (if (camera.live) "🟢 " else "⚪ ") + camera.status,
+                            fontSize = 14.sp,
+                            color = Color.White,
+                            modifier = Modifier.align(Alignment.TopCenter).padding(6.dp)
+                                .background(Color(0xCC1F2933), RoundedCornerShape(12.dp))
+                                .padding(horizontal = 10.dp, vertical = 4.dp)
+                        )
+                    }
+                }
+            }
+            Row(
+                Modifier.fillMaxWidth().padding(12.dp),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                OutlinedButton(
+                    onClick = {
+                        if (cameraOn) {
+                            board.setCamera(false)
+                            cameraOn = false
+                            useHands = false
+                        } else {
+                            useHands = true
+                            requestCamera()
+                        }
+                    },
+                    modifier = Modifier.height(64.dp)
+                ) { Text(if (cameraOn) "👆 Use touch" else "✋ Use hands", fontSize = 16.sp) }
+                val stage = guide?.stage
+                Button(
+                    onClick = { board.next() },
+                    enabled = stage == KopitiamStage.COFFEE || stage == KopitiamStage.TOAST,
+                    modifier = Modifier.weight(1f).height(64.dp),
+                    colors = ButtonDefaults.buttonColors(containerColor = MemoryKakiColors.Teal)
+                ) {
+                    Text(
+                        if (stage == KopitiamStage.TOAST) "Serve ✓" else "Next: toast →",
+                        fontSize = 22.sp, fontWeight = FontWeight.Bold
+                    )
+                }
+            }
+        }
+
+        // ---- Start: the order, how to play, one Start button ----
+        if (phase == KopitiamPhase.INTRO) {
+            Column(
+                Modifier.fillMaxSize().background(MemoryKakiColors.WarmCream).blockTouches()
+                    .verticalScroll(rememberScrollState()).padding(20.dp),
+                verticalArrangement = Arrangement.spacedBy(14.dp)
+            ) {
+                TextButton(onClick = { leave() }) { Text("⬅ Back", fontSize = 20.sp) }
+                Text(
+                    "☕ Kopitiam Memory Shop", fontSize = 30.sp, lineHeight = 36.sp,
+                    fontWeight = FontWeight.Bold, color = MemoryKakiColors.Teal
+                )
+                Text(
+                    "You are the shop owner today. Listen to the customer, remember the order, then make their breakfast.",
+                    fontSize = 20.sp, lineHeight = 28.sp, color = MemoryKakiColors.Ink
+                )
+                GentlePanel {
+                    Text("👨🏻  Your customer is ready", fontSize = 22.sp, fontWeight = FontWeight.Bold)
+                    Button(
+                        onClick = { sayOrder() },
+                        enabled = guide != null,
+                        modifier = Modifier.fillMaxWidth().height(64.dp),
+                        colors = ButtonDefaults.buttonColors(containerColor = MemoryKakiColors.Teal)
+                    ) { Text(if (guide == null) "Opening the shop…" else "🔊 Hear the order", fontSize = 22.sp) }
+                    OutlinedButton(onClick = { showWords = !showWords }, modifier = Modifier.fillMaxWidth()) {
+                        Text(if (showWords) "Hide the words" else "Show the words", fontSize = 18.sp)
+                    }
+                    if (showWords) guide?.order?.let {
+                        Text("“${it.display()}”", fontSize = 22.sp, lineHeight = 30.sp, fontWeight = FontWeight.SemiBold)
+                    }
+                }
+                Text("How do you want to play?", fontSize = 22.sp, fontWeight = FontWeight.Bold)
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    KopitiamModeCard("✋", "My hands", "Uses the camera. Video stays on this phone.", useHands, Modifier.weight(1f)) { useHands = true }
+                    KopitiamModeCard("👆", "Touch", "Drag items with your finger.", !useHands, Modifier.weight(1f)) { useHands = false }
+                }
+                GentlePanel {
+                    if (useHands) {
+                        Text("Hand moves", fontSize = 20.sp, fontWeight = FontWeight.Bold)
+                        listOf(
+                            "✊" to "Close your fist to pick something up",
+                            "✋" to "Open your hand to put it down",
+                            "↕" to "Move up and down to pull the coffee sock",
+                            "✌" to "Open and close two fingers to cut the packet",
+                            "↪" to "Tilt your wrist to pour",
+                            "◯" to "Draw a circle to stir",
+                            "☝" to "Point at Next / Serve and hold to finish"
+                        ).forEach { (icon, line) -> KopitiamGestureRow(icon, line) }
+                        Text("Sit comfortably with both hands in view. I will tell you each step.", fontSize = 16.sp)
+                    } else {
+                        Text("Touch", fontSize = 20.sp, fontWeight = FontWeight.Bold)
+                        Text(
+                            "Drag cups and food from the shelves onto the counter. Helper buttons appear for each step. I will tell you what to do.",
+                            fontSize = 18.sp, lineHeight = 26.sp
+                        )
+                    }
+                }
+                Button(
+                    onClick = { startCooking() },
+                    enabled = guide != null,
+                    modifier = Modifier.fillMaxWidth().height(76.dp),
+                    colors = ButtonDefaults.buttonColors(containerColor = MemoryKakiColors.Teal)
+                ) { Text("Start cooking →", fontSize = 24.sp, fontWeight = FontWeight.Bold) }
+            }
+        }
+
+        // ---- Result: celebration, what went well, a gentle memory prompt ----
+        val result = outcome
+        if (phase == KopitiamPhase.RESULT && result != null) {
+            Column(
+                Modifier.fillMaxSize().background(MemoryKakiColors.WarmCream).blockTouches()
+                    .verticalScroll(rememberScrollState()).padding(20.dp),
+                verticalArrangement = Arrangement.spacedBy(14.dp),
+                horizontalAlignment = Alignment.CenterHorizontally
+            ) {
+                Text(if (result.perfect) "🎉" else "🙂", fontSize = 72.sp)
+                Text(
+                    if (result.perfect) "Wah, good job!" else "Thank you for trying!",
+                    fontSize = 32.sp, fontWeight = FontWeight.Bold, color = MemoryKakiColors.Teal
+                )
+                Text("${result.score} / ${result.total}", fontSize = 44.sp, fontWeight = FontWeight.Bold, color = MemoryKakiColors.Ink)
+                GentlePanel {
+                    result.checks.forEach { check ->
+                        Text(
+                            (if (check.ok) "✅  " else "⭕  ") + check.name,
+                            fontSize = 20.sp,
+                            color = if (check.ok) MemoryKakiColors.Ink else MemoryKakiColors.Coral
+                        )
+                    }
+                    if (!result.perfect) {
+                        Text("The customer wanted: ${result.order.display()}", fontSize = 18.sp, lineHeight = 26.sp)
+                    }
+                }
+                GentlePanel {
+                    Text("A happy memory", fontSize = 20.sp, fontWeight = FontWeight.Bold)
+                    Text(
+                        "Who did you enjoy kopi and kaya toast with? You can tell MemoryKaki a story. There is no right or wrong answer.",
+                        fontSize = 18.sp, lineHeight = 26.sp
+                    )
+                }
+                Text("This is a game score, not a health test.", fontSize = 14.sp, color = MemoryKakiColors.Ink)
+                Button(
+                    onClick = { anotherOrder() },
+                    modifier = Modifier.fillMaxWidth().height(68.dp),
+                    colors = ButtonDefaults.buttonColors(containerColor = MemoryKakiColors.Teal)
+                ) { Text("Another order", fontSize = 22.sp) }
+                OutlinedButton(onClick = { leave() }, modifier = Modifier.fillMaxWidth().height(64.dp)) {
+                    Text("Back to MemoryKaki", fontSize = 20.sp)
+                }
+                TextButton(onClick = { say(lastSpoken) }) { Text("🔊 Hear that again", fontSize = 18.sp) }
+            }
+        }
+    }
+}
+
+@Composable
+private fun KopitiamStageProgress(stage: KopitiamStage) {
+    val steps = listOf(
+        KopitiamStage.LISTEN to "Listen",
+        KopitiamStage.COFFEE to "Drink",
+        KopitiamStage.TOAST to "Toast",
+        KopitiamStage.SERVED to "Serve"
+    )
+    Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+        steps.forEach { (value, label) ->
+            val done = value.ordinal < stage.ordinal
+            val current = value == stage
+            Text(
+                (if (done) "✓ " else "") + label,
+                fontSize = 14.sp,
+                fontWeight = if (current) FontWeight.Bold else FontWeight.Normal,
+                color = if (current) Color.White else MemoryKakiColors.Ink,
+                modifier = Modifier
+                    .background(
+                        when {
+                            current -> MemoryKakiColors.Teal
+                            done -> Color(0xFFCFE8E2)
+                            else -> Color(0xFFEDE6D6)
+                        },
+                        RoundedCornerShape(10.dp)
+                    )
+                    .padding(horizontal = 8.dp, vertical = 5.dp)
+            )
+        }
+    }
+}
+
+@Composable
+private fun KopitiamModeCard(
+    icon: String,
+    title: String,
+    detail: String,
+    selected: Boolean,
+    modifier: Modifier,
+    onClick: () -> Unit
+) {
+    Column(
+        modifier
+            .background(if (selected) Color(0xFFCFE8E2) else Color.White, RoundedCornerShape(18.dp))
+            .border(
+                if (selected) 3.dp else 1.dp,
+                if (selected) MemoryKakiColors.Teal else Color(0xFFD8CFBC),
+                RoundedCornerShape(18.dp)
+            )
+            .clickable(onClick = onClick)
+            .padding(14.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp)
+    ) {
+        Text(icon, fontSize = 34.sp)
+        Text(title, fontSize = 20.sp, fontWeight = FontWeight.Bold)
+        Text(detail, fontSize = 15.sp, lineHeight = 20.sp)
+    }
+}
+
+@Composable
+private fun KopitiamGestureRow(icon: String, line: String) {
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        Text(icon, fontSize = 26.sp, modifier = Modifier.width(40.dp))
+        Text(line, fontSize = 18.sp, lineHeight = 24.sp)
     }
 }

@@ -188,19 +188,26 @@ Caregiver PIN: `profile['pin']` else `"1234"` (demo gate, not security).
 
 ## 12. Computer vision architecture (Kopitiam)
 
-`KopitiamScreen.kt` hosts a WebView served from a secure local origin
-(`https://appassets.androidplatform.net`) via a custom asset interceptor
-(`allowFileAccess` disabled). The game (`app/src/main/assets/kopitiam/index.html`,
-derived from the teammate's standalone prototype — the original reference is
-`references/MemoryBridge_Kopitiam_V7.html` / `references/Kopitiam_Source.txt`) uses
-MediaPipe Hands (two hands, GPU delegate with CPU fallback) to track pour/stir/serve
-gestures; model + wasm bundled locally in assets. Camera permission is requested
-in-context; camera video never leaves the WebView, never recorded/transmitted. Touch
-fallback keeps the game playable without a camera. Completion crosses a narrow
-JS bridge (`MemoryKakiAndroid.onGameComplete`) validated in `KopitiamBridgeTest`
-before an `activity_event` is recorded. The original standalone prototype interface
-is preserved inside the WebView — integrating it visually into the app is future UX
-work (see docs/UX_ISSUES_AND_PRIORITIES.md).
+The Kopitiam experience is native MemoryKaki UI (`KopitiamScreen.kt`): a start screen
+(hear/show the order, choose hands or touch, gesture guide), a play screen (stage progress,
+one spoken instruction at a time, "Or tap" touch helpers, one big Next/Serve button) and a
+result screen (per-check score, memory prompt, Another order / Back to MemoryKaki).
+
+Only the play board is still the teammate's V7 page (`app/src/main/assets/kopitiam/index.html`)
+in a WebView served from `https://appassets.androidplatform.net` (`allowFileAccess` off). It is
+loaded with `?embedded=1`, and `assets/kopitiam/embed.js` (loaded after V7, mechanics untouched)
+hides V7's own chrome, reports state, and accepts commands:
+- events → `MemoryKakiAndroid.onGuide` (stage, step title/text, touch helpers, camera status,
+  order) and `onResult` (checks); parsed strictly by `KopitiamEmbedParser`.
+- commands ← `MemoryKakiPage.newOrder/begin/next/reset/action(i)/cameraOn/cameraOff/hush/stop`.
+
+`KopitiamContract.kt` defines this seam (`KopitiamBoard`, `KopitiamGuide`, `KopitiamOutcome`).
+Option B — a native board with CameraX + MediaPipe Android — only needs to implement
+`KopitiamBoard` and emit the same values; the screens do not change. MediaPipe Hands (two
+hands, GPU with CPU fallback) runs from bundled assets; camera video never leaves the WebView.
+Completion still crosses `MemoryKakiAndroid.onGameComplete` (validated in `KopitiamBridgeTest`)
+before an `activity_event` is recorded. Note: Android WebView resolves CSS `vh` at load time
+(0 while hidden), so embed.js sizes the board from `window.innerHeight`.
 
 ## 13. BLE communication contract (confirmed with hardware teammate)
 

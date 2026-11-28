@@ -49,7 +49,8 @@ class DirectInferenceClient(
                 buildBody(request),
                 connectTimeoutMs,
                 readTimeoutMs,
-                mapOf("Authorization" to "Bearer $apiKey")
+                // Explicit User-Agent: Tuas sits behind Cloudflare, which rejects some generic agents (error 1010).
+                mapOf("Authorization" to "Bearer $apiKey", "User-Agent" to "MemoryKaki/1.0 (Android)")
             )
         } catch (e: SocketTimeoutException) {
             throw InferenceException("timeout", "The online AI took too long to respond.", true, e)
