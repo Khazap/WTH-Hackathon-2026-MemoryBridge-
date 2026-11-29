@@ -107,7 +107,7 @@ cd backend
 npm start            # serves GET /health and POST /v1/chat
 adb reverse tcp:8787 tcp:8787   # if testing on an emulator
 ```
-Alternatively, put a `TUAS_API_KEY` in `local.properties` (gitignored). With no key, the app runs with its offline local fallback.
+Alternatively, put a `TUAS_API_KEY` in `local.properties` (gitignored). With no key, the app runs with its offline local fallback.(Working in progrss)
 
 ### Try it
 - Launch the app — it boots with the seeded demo persona **"Mr Tan"**.
